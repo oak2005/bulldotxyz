@@ -1,7 +1,8 @@
 'use client';
 
-import React, { use } from 'react';
+import React from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,17 +26,19 @@ import { SpotlightCard, TactileLink } from '../../../components/MotionPrimitives
 export default function TokenDetailPage({
   params,
 }: {
-  params: Promise<{ address: string }>;
+  params: { address: string };
 }) {
-  const { address } = use(params);
+  const routeParams = useParams<{ address?: string }>();
+  const rawAddress = routeParams?.address ?? params?.address ?? '';
+  const address = decodeURIComponent(String(rawAddress));
   const { communityTokens, isLoadingPools, isSepolia } = useProtocol();
   const explorerUrl = isSepolia ? 'https://sepolia.basescan.org' : 'https://basescan.org';
 
   const token = communityTokens.find(
     (t) =>
-      t.tokenAddress.toLowerCase() === address.toLowerCase() ||
-      t.curveAddress.toLowerCase() === address.toLowerCase() ||
-      t.symbol.toLowerCase() === address.toLowerCase()
+      (t.tokenAddress || '').toLowerCase() === address.toLowerCase() ||
+      (t.curveAddress || '').toLowerCase() === address.toLowerCase() ||
+      (t.symbol || '').toLowerCase() === address.toLowerCase()
   );
 
   if (isLoadingPools && !token) {

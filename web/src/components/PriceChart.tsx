@@ -39,17 +39,20 @@ export function PriceChart({
     time: string;
   } | null>(null);
 
+  const safeStockUsd = Number.isFinite(stockPriceUsd) ? stockPriceUsd : 0;
+  const safeMult = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
+
   const data = useMemo(() => {
     if (pricePoints && pricePoints.length >= 2) {
       return pricePoints;
     }
     const spotB20 = ratePerStock > 0 ? 1 / ratePerStock : 0;
-    const spotUsd = spotB20 * stockPriceUsd * multiplier;
+    const spotUsd = spotB20 * safeStockUsd;
     return [
       { time: 'Launch', priceB20: spotB20, priceUsd: spotUsd },
       { time: 'Now', priceB20: spotB20, priceUsd: spotUsd },
     ];
-  }, [pricePoints, ratePerStock, stockPriceUsd, multiplier]);
+  }, [pricePoints, ratePerStock, safeStockUsd]);
 
   const activePrices = useMemo(() => {
     return data.map((d) => (displayMode === 'USD' ? d.priceUsd : d.priceB20));
@@ -83,7 +86,7 @@ export function PriceChart({
   }, '');
 
   const areaD = `${pathD} L ${points[points.length - 1].x} ${height} L ${points[0].x} ${height} Z`;
-  const volumeUsd = volumeB20 * stockPriceUsd;
+  const volumeUsd = (Number.isFinite(volumeB20) ? volumeB20 : 0) * safeStockUsd;
 
   return (
     <SpotlightCard className="p-5 sm:p-6 space-y-5">
@@ -126,15 +129,12 @@ export function PriceChart({
               {displayMode === 'USD' ? (
                 <span>
                   1 {tokenSymbol} ≈{' '}
-                  {(stockPriceUsd * multiplier > 0
-                    ? currentPrice / (stockPriceUsd * multiplier)
-                    : 0
-                  ).toFixed(10)}{' '}
-                  {stockSymbol}
+                  {(safeStockUsd > 0 ? currentPrice / safeStockUsd : 0).toFixed(10)}{' '}
+                  {stockSymbol} ({safeMult.toFixed(2)}x)
                 </span>
               ) : (
                 <span>
-                  1 {tokenSymbol} ≈ ${(currentPrice * stockPriceUsd * multiplier).toFixed(8)} USD
+                  1 {tokenSymbol} ≈ ${(currentPrice * safeStockUsd).toFixed(8)} USD ({safeMult.toFixed(2)}x)
                 </span>
               )}
             </div>

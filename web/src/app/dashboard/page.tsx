@@ -564,10 +564,11 @@ export default function DashboardPage() {
                               </Link>
                               <span className="text-xs text-muted ml-1.5">{token.name}</span>
                               <div className="text-[10px] font-mono text-muted mt-0.5">
-                                {token.treasuryShareBps > 0
-                                  ? `${(token.treasuryShareBps / 100).toFixed(0)}% Creator Split → ${
-                                      token.treasuryAddress.slice(0, 6)
-                                    }...${token.treasuryAddress.slice(-4)}`
+                                {token.treasuryShareBps > 0 && token.treasuryAddress
+                                  ? `${(token.treasuryShareBps / 100).toFixed(0)}% Creator Split → ${token.treasuryAddress.slice(
+                                      0,
+                                      6
+                                    )}...${token.treasuryAddress.slice(-4)}`
                                   : '100% Treasury Burn Vault'}
                               </div>
                             </div>
