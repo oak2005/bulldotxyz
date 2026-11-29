@@ -388,8 +388,15 @@ export default function DashboardPage() {
                   Redirect Fees for ${currentToken.symbol}
                 </h2>
                 <p className="text-xs text-muted mt-1">
-                  Route future equity fees to Stock Treasury burn (<span className="font-mono">0x...dEaD</span>), a DAO multisig, or your wallet.
+                  Route future equity fees via <span className="font-mono text-white">BulldotFeeVault</span> to Stock Treasury burn (<span className="font-mono">0x...dEaD</span>), a DAO multisig, or your wallet.
                 </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#080B10] border border-white/[0.08] space-y-1">
+                <span className="text-[11px] text-muted block">Current Recipient (Read from BulldotFeeVault)</span>
+                <span className="font-mono text-xs text-white break-all block">
+                  {currentToken.feeRecipient || 'Unregistered'}
+                </span>
               </div>
 
               <div className="space-y-4">

@@ -48,7 +48,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     address public immutable override creator;
     address public immutable protocolFeeRecipient;
     BulldotFeeVault public immutable feeVault;
-    address public override feeRecipient;
+    address private immutable _initialFeeRecipient;
 
     uint256 public immutable override creatorFeeBps;
     uint256 public immutable override protocolFeeBps;
@@ -124,7 +124,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         token = _token;
         b20Stock = _b20Stock;
         creator = _creator;
-        feeRecipient = _feeRecipient == address(0) ? _creator : _feeRecipient;
+        _initialFeeRecipient = _feeRecipient == address(0) ? _creator : _feeRecipient;
         protocolFeeRecipient = _protocolFeeRecipient;
         feeVault = BulldotFeeVault(_feeVault);
         creatorFeeBps = _creatorFeeBps;
@@ -181,16 +181,6 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
      */
     function totalSharesAccumulated() public view override returns (uint256) {
         return _tokensToShares(totalB20Deposited);
-    }
-
-    function setFeeRecipient(address newRecipient) external {
-        if (msg.sender != creator) revert Reentrancy();
-        if (newRecipient == address(0)) revert ZeroAddress();
-        feeRecipient = newRecipient;
-
-        if (address(feeVault) != address(0)) {
-            try feeVault.redirectFeeRecipient(token, newRecipient) {} catch {}
-        }
     }
 
     function _calcBuyTokensOut(uint256 netShares) internal view returns (uint256 newVirtualShares, uint256 newVirtualTokens, uint256 tokensOut) {
@@ -428,17 +418,24 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         totalCreatorFeesCollectedRaw += creatorFee;
         totalCreatorFeesCollectedShares += shareFee;
 
+        address recipient = _initialFeeRecipient;
         if (address(feeVault) != address(0)) {
+            try feeVault.feeRecipients(token) returns (address vaultRecipient) {
+                if (vaultRecipient != address(0)) {
+                    recipient = vaultRecipient;
+                }
+            } catch {}
+
             IB20Stock(b20Stock).approve(address(feeVault), creatorFee);
-            try feeVault.depositFeeFor(token, b20Stock, feeRecipient, creatorFee, false) {
+            try feeVault.depositFeeFor(token, b20Stock, recipient, creatorFee, false) {
                 return;
             } catch {}
             IB20Stock(b20Stock).approve(address(feeVault), 0);
         }
 
-        try IB20Stock(b20Stock).transfer(feeRecipient, creatorFee) returns (bool ok) {
+        try IB20Stock(b20Stock).transfer(recipient, creatorFee) returns (bool ok) {
             if (ok) {
-                emit CreatorFeeCollected(token, feeRecipient, creatorFee);
+                emit CreatorFeeCollected(token, recipient, creatorFee);
             }
         } catch {}
     }

@@ -648,7 +648,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               const [
                 stockAddr,
                 curveCreator,
-                curveFeeRecipient,
                 curveFeeBpsRaw,
                 curveMaxWalletRaw,
                 liquidityData,
@@ -663,11 +662,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                   address: curveAddr,
                   abi: BONDING_CURVE_ABI,
                   functionName: 'creator',
-                }),
-                publicClient.readContract({
-                  address: curveAddr,
-                  abi: BONDING_CURVE_ABI,
-                  functionName: 'feeRecipient',
                 }),
                 publicClient.readContract({
                   address: curveAddr,
@@ -695,7 +689,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
 
               pairedStockAddr = stockAddr;
               creator = curveCreator;
-              if (feeRecipient === zeroAddress) feeRecipient = curveFeeRecipient;
               creatorFeeBps = Number(curveFeeBpsRaw);
               maxWalletTokens = Number(formatUnits(curveMaxWalletRaw, 18));
               maxWalletBps = Math.round((maxWalletTokens / 800_000_000) * 10_000);

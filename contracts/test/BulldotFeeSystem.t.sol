@@ -257,5 +257,86 @@ contract BulldotFeeSystemTest is Test {
         vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
         feeVault.redirectFeeRecipient(token, creator);
     }
+
+    function test_CurveRedirectViaVaultUpdatesNextBuyAccrualAndCannotDisagree() public {
+        address newRecipient = address(0x5555);
+        IBulldotFactory.BondingCurveParams memory params = IBulldotFactory.BondingCurveParams({
+            name: "Single Source Token",
+            symbol: "SST",
+            b20Stock: address(bCOIN),
+            feeRecipient: initialFeeRecipient,
+            creatorFeeBps: 100, // 1%
+            maxWalletBps: 0
+        });
+
+        vm.prank(creator);
+        (address tokenAddr, address curveAddr) = factory.createBondingCurve(params);
+        BulldotBondingCurve curve = BulldotBondingCurve(curveAddr);
+
+        // Curve has NO mutable feeRecipient() or setFeeRecipient() — FeeVault is the single source of truth
+        (bool hasGetter,) = curveAddr.staticcall(abi.encodeWithSignature("feeRecipient()"));
+        (bool hasSetter,) = curveAddr.call(abi.encodeWithSignature("setFeeRecipient(address)", newRecipient));
+        assertFalse(hasGetter, "Curve must not expose separate feeRecipient");
+        assertFalse(hasSetter, "Curve must not expose setFeeRecipient");
+        assertEq(feeVault.feeRecipients(tokenAddr), initialFeeRecipient);
+
+        // First buy accrues to initialFeeRecipient (claimed by initialFeeRecipient)
+        vm.startPrank(buyer);
+        bCOIN.approve(curveAddr, type(uint256).max);
+        curve.buy(10 * 1e18, 0, buyer);
+        vm.stopPrank();
+
+        uint256 fee1 = (10 * 1e18 * 100) / 10_000;
+        vm.prank(initialFeeRecipient);
+        uint256 claimedInitial = feeVault.claimFees(tokenAddr, address(bCOIN));
+        assertEq(claimedInitial, fee1);
+
+        // Creator (token manager) redirects via BulldotFeeVault
+        vm.prank(creator);
+        feeVault.redirectFeeRecipient(tokenAddr, newRecipient);
+        assertEq(feeVault.feeRecipients(tokenAddr), newRecipient);
+
+        // Next buy's fee accrues to newRecipient; old recipient can no longer claim
+        vm.prank(buyer);
+        curve.buy(10 * 1e18, 0, buyer);
+
+        vm.prank(initialFeeRecipient);
+        vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
+        feeVault.claimFees(tokenAddr, address(bCOIN));
+
+        uint256 newRecipBefore = bCOIN.balanceOf(newRecipient);
+        vm.prank(newRecipient);
+        uint256 claimedNew = feeVault.claimFees(tokenAddr, address(bCOIN));
+        assertEq(claimedNew, fee1);
+        assertEq(bCOIN.balanceOf(newRecipient), newRecipBefore + fee1);
+    }
+
+    function test_NonManagerCannotRedirectAndRenounceLocksRedirect() public {
+        IBulldotFactory.BondingCurveParams memory params = IBulldotFactory.BondingCurveParams({
+            name: "Manager Gate Token",
+            symbol: "MGT",
+            b20Stock: address(bCOIN),
+            feeRecipient: initialFeeRecipient,
+            creatorFeeBps: 100,
+            maxWalletBps: 0
+        });
+
+        vm.prank(creator);
+        (address tokenAddr, ) = factory.createBondingCurve(params);
+
+        // Non-manager reverts explicitly with Unauthorized
+        vm.prank(buyer);
+        vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
+        feeVault.redirectFeeRecipient(tokenAddr, buyer);
+
+        // Creator renounces token management
+        vm.prank(creator);
+        feeVault.renounceTokenManager(tokenAddr);
+
+        // Former manager can no longer redirect afterward
+        vm.prank(creator);
+        vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
+        feeVault.redirectFeeRecipient(tokenAddr, stockTreasury);
+    }
 }
 

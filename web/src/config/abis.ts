@@ -323,13 +323,6 @@ export const BONDING_CURVE_ABI = [
   },
   {
     type: 'function',
-    name: 'feeRecipient',
-    inputs: [],
-    outputs: [{ name: '', type: 'address' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
     name: 'creatorFeeBps',
     inputs: [],
     outputs: [{ name: '', type: 'uint256' }],
@@ -412,13 +405,6 @@ export const BONDING_CURVE_ABI = [
       { name: 'recipient', type: 'address' },
     ],
     outputs: [{ name: 'b20Out', type: 'uint256' }],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'setFeeRecipient',
-    inputs: [{ name: 'newRecipient', type: 'address' }],
-    outputs: [],
     stateMutability: 'nonpayable',
   },
 ] as const;

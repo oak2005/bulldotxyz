@@ -53,7 +53,6 @@ interface IBulldotBondingCurve {
     function token() external view returns (address);
     function b20Stock() external view returns (address);
     function creator() external view returns (address);
-    function feeRecipient() external view returns (address);
     function creatorFeeBps() external view returns (uint256);
     function protocolFeeBps() external view returns (uint256);
     function initialVirtualShares() external view returns (uint256);
