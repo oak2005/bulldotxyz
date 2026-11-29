@@ -10,6 +10,7 @@ import { PriceChart } from '../components/PriceChart';
 import { LiquidityViewer } from '../components/LiquidityViewer';
 import { OnboardingGuide } from '../components/OnboardingGuide';
 import { PricesAndExposurePanel } from '../components/PricesAndExposurePanel';
+import { CurveProgressCard } from '../components/CurveProgressCard';
 import {
   BaseNetworkMark,
   UniswapMark,
@@ -480,6 +481,8 @@ function SwapContent() {
               </div>
             </div>
 
+            <CurveProgressCard token={activeToken} />
+
             <PricesAndExposurePanel token={activeToken} />
           </div>
 
@@ -527,13 +530,21 @@ function SwapContent() {
                     {activeToken.isGraduated ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono uppercase tracking-micro bg-[#00E599]/10 text-[#00E599] border border-[#00E599]/30">
                         <Flame className="w-3 h-3" strokeWidth={1.75} />
-                        Uniswap v4 Pool
+                        Uniswap v4 Pool • 100%
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono uppercase tracking-micro bg-[#0052FF]/15 text-[#7CA8FF] border border-[#0052FF]/35">
-                        <Rocket className="w-3 h-3" strokeWidth={1.75} />
-                        Bonding Curve
-                      </span>
+                      (() => {
+                        const pct = activeToken.targetShares > 0
+                          ? Math.min(100, (activeToken.sharesAccumulated / activeToken.targetShares) * 100)
+                          : 0;
+                        const pctStr = pct > 0 && pct < 1 ? pct.toFixed(2) : pct.toFixed(1);
+                        return (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono uppercase tracking-micro bg-[#0052FF]/15 text-[#7CA8FF] border border-[#0052FF]/35">
+                            <Rocket className="w-3 h-3" strokeWidth={1.75} />
+                            Curve • {pctStr}% to v4
+                          </span>
+                        );
+                      })()
                     )}
                   </div>
 

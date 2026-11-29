@@ -16,6 +16,7 @@ import { CONTRACT_CONFIGS } from '../../../config/contracts';
 import { baseSepolia } from 'wagmi/chains';
 import { zeroAddress } from 'viem';
 import { PriceChart } from '../../../components/PriceChart';
+import { CurveProgressCard } from '../../../components/CurveProgressCard';
 import { PricesAndExposurePanel } from '../../../components/PricesAndExposurePanel';
 import { LiquidityViewer } from '../../../components/LiquidityViewer';
 import { TokenEmblem, StockEquityBadge } from '../../../components/BrandAssets';
@@ -152,6 +153,8 @@ export default function TokenDetailPage({
             pricePoints={token.pricePoints}
             isGraduated={token.isGraduated}
           />
+
+          <CurveProgressCard token={token} />
 
           <PricesAndExposurePanel token={token} showDetailsLink={false} />
         </div>

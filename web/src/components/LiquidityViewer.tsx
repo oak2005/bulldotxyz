@@ -61,32 +61,66 @@ export function LiquidityViewer({
       </div>
 
       {/* TVL & Structure */}
-      <div className="p-4 bg-[#080B10] border border-white/[0.07] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <span className="text-[10px] uppercase tracking-micro text-muted block mb-1">
-            Total Value Locked
-          </span>
-          <div className="font-mono text-2xl font-semibold text-white tabular-nums">
-            ${totalTvlUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      <div className="p-4 bg-[#080B10] border border-white/[0.07] rounded-xl space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] uppercase tracking-micro text-muted block mb-1">
+              Total Value Locked
+            </span>
+            <div className="font-mono text-2xl font-semibold text-white tabular-nums">
+              ${totalTvlUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <span className="text-xs text-[#00E599] font-mono">
+              {b20Reserve.toFixed(2)} {stockSymbol} ({underlyingShares} Canonical Shares)
+            </span>
           </div>
-          <span className="text-xs text-[#00E599] font-mono">
-            {b20Reserve.toFixed(2)} {stockSymbol} ({underlyingShares} Canonical Shares)
-          </span>
+
+          <div className="sm:text-right">
+            <span className="text-[10px] uppercase tracking-micro text-muted block mb-1">
+              Architecture
+            </span>
+            <span className="text-sm font-medium text-ink block">
+              {isGraduated ? 'Uniswap v4 Pool' : 'Bonding Curve AMM'}
+            </span>
+            <span className="font-mono text-[11px] text-muted">
+              {isGraduated
+                ? '0.30% Fee Tier • Tick 60'
+                : `${sharesAccumulated.toFixed(2)} / ${targetShares} shares to v4`}
+            </span>
+          </div>
         </div>
 
-        <div className="sm:text-right">
-          <span className="text-[10px] uppercase tracking-micro text-muted block mb-1">
-            Architecture
-          </span>
-          <span className="text-sm font-medium text-ink block">
-            {isGraduated ? 'Uniswap v4 Pool' : 'Bonding Curve AMM'}
-          </span>
-          <span className="font-mono text-[11px] text-muted">
-            {isGraduated
-              ? '0.30% Fee Tier • Tick 60'
-              : `${sharesAccumulated.toFixed(2)} / ${targetShares} shares to v4`}
-          </span>
-        </div>
+        {/* Graduation Progress Bar */}
+        {(() => {
+          const pct = isGraduated
+            ? 100
+            : targetShares > 0
+            ? Math.min(100, (sharesAccumulated / targetShares) * 100)
+            : 0;
+          const pctText = isGraduated
+            ? '100%'
+            : pct > 0 && pct < 1
+            ? `${pct.toFixed(2)}%`
+            : `${pct.toFixed(1)}%`;
+          return (
+            <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+              <div className="flex justify-between text-[11px] font-mono">
+                <span className="text-muted">
+                  {isGraduated ? 'Uniswap v4 Migration Status' : 'Curve Graduation Progress'}
+                </span>
+                <span className="text-[#00E599] font-semibold tabular-nums">
+                  {pctText} ({isGraduated ? 'Graduated' : `$${(sharesAccumulated * stockPriceUsd).toFixed(0)} / $${(targetShares * stockPriceUsd).toFixed(0)}`})
+                </span>
+              </div>
+              <div className="w-full h-2 bg-[#0E141C] rounded-full overflow-hidden border border-white/[0.06]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#0052FF] to-[#00E599] rounded-full transition-all duration-500"
+                  style={{ width: `${isGraduated ? 100 : Math.max(pct > 0 ? 2 : 0, pct)}%` }}
+                />
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Reserves Split */}

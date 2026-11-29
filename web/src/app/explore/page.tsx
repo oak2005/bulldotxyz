@@ -126,10 +126,16 @@ export default function ExplorePage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((token) => {
-            const progress =
+            const rawProgress =
               token.mode === 'CURVE'
-                ? Math.min(100, Math.round(((token.sharesAccumulated || 0) / (token.targetShares || 50)) * 100))
+                ? Math.min(100, ((token.sharesAccumulated || 0) / (token.targetShares || 40)) * 100)
                 : 100;
+            const progressLabel =
+              token.mode !== 'CURVE'
+                ? '100%'
+                : rawProgress > 0 && rawProgress < 1
+                ? `${rawProgress.toFixed(2)}%`
+                : `${rawProgress.toFixed(1)}%`;
             const marketCapUsd = (token.b20Reserve * token.stockPriceUsd).toLocaleString(undefined, {
               maximumFractionDigits: 2,
             });
@@ -198,14 +204,14 @@ export default function ExplorePage() {
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-xs">
                       <span className="text-muted">
-                        Uniswap v4 Target ({token.targetShares} sh ≈ ${token.graduationTargetUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+                        Curve Progress ({token.sharesAccumulated.toFixed(2)} / {token.targetShares} sh • ${(token.sharesAccumulated * token.stockPriceUsd).toFixed(0)} / ${token.graduationTargetUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })})
                       </span>
-                      <span className="font-mono font-semibold text-[#00E599]">{progress}%</span>
+                      <span className="font-mono font-semibold text-[#00E599]">{progressLabel}</span>
                     </div>
                     <div className="w-full bg-[#080B10] rounded-full h-2 overflow-hidden border border-white/[0.07]">
                       <div
                         className="bg-gradient-to-r from-[#0052FF] to-[#00E599] h-full rounded-full transition-all duration-500"
-                        style={{ width: `${progress}%` }}
+                        style={{ width: `${Math.max(rawProgress > 0 ? 2 : 0, rawProgress)}%` }}
                       />
                     </div>
                   </div>
