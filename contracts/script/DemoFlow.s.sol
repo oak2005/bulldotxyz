@@ -59,7 +59,7 @@ contract DemoFlowScript is Script {
         if (pk != 0) vm.startBroadcast(pk);
         else vm.startBroadcast();
 
-        // Setup fresh V3 suite against live Base Sepolia PoolManager
+        // Setup fresh V4 suite against live Base Sepolia PoolManager
         MockB20Stock bCOIN = new MockB20Stock("Coinbase Tokenized Stock (Demo)", "bCOIN");
         MockEquityPriceFeed coinFeed = new MockEquityPriceFeed("COIN / USD", 250 * 1e8, true);
 
@@ -87,11 +87,11 @@ contract DemoFlowScript is Script {
         address stockTreasury = address(0x0000000000000000000000000000000000007EA5);
         address blockedWallet = address(0x000000000000000000000000000000000000B10C);
 
-        // Seed deep ETH / bCOIN pool inside live Base Sepolia Uniswap v4 PoolManager (1 ETH = 200 demo bCOIN)
+        // Seed ETH / bCOIN pool inside live Base Sepolia Uniswap v4 PoolManager (fits <0.002 ETH budget)
         router.setEthPoolConfig(address(bCOIN), 500, 10);
         bCOIN.mint(actor, 5_000 * 1e18);
         bCOIN.approve(address(router), type(uint256).max);
-        router.seedEthStockPool{value: 0.005 ether}(address(bCOIN), 100 * 1e18);
+        router.seedEthStockPool{value: 0.001 ether}(address(bCOIN), 20 * 1e18);
 
         console2.log("=== BULLDOTXYZ BASE SEPOLIA END-TO-END DEMO ===");
         console2.log("Actor:", actor);
