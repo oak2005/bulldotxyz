@@ -122,10 +122,10 @@ export function LiquidityViewer({
       <div className="p-3.5 bg-[#0052FF]/[0.07] border border-[#0052FF]/25 rounded-xl text-xs space-y-2">
         <div className="flex items-center space-x-2 text-ink font-medium">
           <ShieldCheck className="w-4 h-4 text-[#00E599]" strokeWidth={1.6} />
-          <span>Immutable Liquidity Invariant</span>
+          <span>Locked LP Position &amp; Fee Ownership</span>
         </div>
         <p className="text-muted text-[11px] leading-relaxed">
-          Uniswap v4 LP tokens are permanently minted to <span className="font-mono text-ink">0x...dEaD</span> with zero withdrawal or upgrade hooks.
+          Full-range Uniswap v4 liquidity is held permanently inside immutable lock contracts (<span className="font-mono text-ink">BulldotFactory</span> / <span className="font-mono text-ink">BulldotBondingCurve</span>) with zero withdraw or collect methods. Post-graduation <strong>0.30% LP swap fees</strong> remain permanently locked in <span className="font-mono text-ink">PoolManager</span> — neither the creator, admin, nor protocol treasury earns or can claim them. Rounding dust forwards to <span className="font-mono text-ink">0x...dEaD</span> (or stays stranded inside the immutable lock if blocked by B20 policy).
         </p>
 
         <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-mono">

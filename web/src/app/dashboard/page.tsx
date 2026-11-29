@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { useAccount, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
@@ -24,8 +25,9 @@ import {
   Pause,
   Lock,
   Rocket,
+  Coins,
 } from 'lucide-react';
-import { useProtocol, TokenPair } from '../../context/ProtocolContext';
+import { useProtocol, TokenPair, formatWalletError } from '../../context/ProtocolContext';
 
 export default function DashboardPage() {
   const { isConnected, address } = useAccount();
@@ -38,6 +40,8 @@ export default function DashboardPage() {
     communityTokens,
     executeClaimFees,
     executeBurnFeesToTreasury,
+    executeSettleTreasury,
+    executeContributeToTreasury,
     executeRedirectFees,
     executeRenounceManagement,
   } = useProtocol();
@@ -47,6 +51,9 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<'METRICS' | 'REDIRECT' | 'COMMUNITY'>('METRICS');
   const [selectedTokenIndex, setSelectedTokenIndex] = useState(0);
   const [newRecipient, setNewRecipient] = useState('');
+  const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
+  const [settlingToken, setSettlingToken] = useState<string | null>(null);
+  const [contributingToken, setContributingToken] = useState<string | null>(null);
   const [isClaiming, setIsClaiming] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [isRenouncing, setIsRenouncing] = useState(false);
@@ -72,6 +79,28 @@ export default function DashboardPage() {
       (currentToken.isTreasuryRedirected || isTokenManager || isFeeRecipient)
   );
 
+  // Aggregate public Community Stock Treasury metrics across all aligned pools
+  const treasuryAlignedTokens = communityTokens.filter(
+    (t) =>
+      t.isTreasuryRedirected ||
+      t.treasuryShareBps > 0 ||
+      t.treasuryFeesRaw > 0 ||
+      t.treasuryPurchasedRaw > 0
+  );
+
+  const totalTreasuryReceivedUsd = treasuryAlignedTokens.reduce(
+    (acc, t) => acc + (t.treasuryFeesRaw || (t.isTreasuryRedirected ? t.totalCollectedRawFees || 0 : 0)) * t.stockPriceUsd,
+    0
+  );
+  const totalTreasuryPurchasedUsd = treasuryAlignedTokens.reduce(
+    (acc, t) => acc + (t.treasuryPurchasedRaw || t.treasuryBurnedShares || 0) * t.stockPriceUsd,
+    0
+  );
+  const totalTreasuryPendingUsd = treasuryAlignedTokens.reduce(
+    (acc, t) => acc + (t.treasuryPendingRaw || (t.isTreasuryRedirected ? t.claimableRawFees || 0 : 0)) * t.stockPriceUsd,
+    0
+  );
+
   const handleClaim = async () => {
     if (!currentToken || !canClaimFees) return;
     setIsClaiming(true);
@@ -84,9 +113,39 @@ export default function DashboardPage() {
       setLastTxHash(hash);
       setTimeout(() => setLastTxHash(null), 8000);
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Transaction was rejected or failed.');
+      setErrorMessage(formatWalletError(err));
     } finally {
       setIsClaiming(false);
+    }
+  };
+
+  const handleSettleTreasury = async (tokenAddress: string) => {
+    setSettlingToken(tokenAddress);
+    setErrorMessage(null);
+    try {
+      const hash = await executeSettleTreasury(tokenAddress);
+      setLastTxHash(hash);
+      setTimeout(() => setLastTxHash(null), 8000);
+    } catch (err: any) {
+      setErrorMessage(formatWalletError(err));
+    } finally {
+      setSettlingToken(null);
+    }
+  };
+
+  const handleContributeTreasury = async (tokenAddress: string) => {
+    const rawAmt = contribAmounts[tokenAddress] || '0';
+    setContributingToken(tokenAddress);
+    setErrorMessage(null);
+    try {
+      const hash = await executeContributeToTreasury(tokenAddress, rawAmt);
+      setLastTxHash(hash);
+      setContribAmounts((prev) => ({ ...prev, [tokenAddress]: '' }));
+      setTimeout(() => setLastTxHash(null), 8000);
+    } catch (err: any) {
+      setErrorMessage(formatWalletError(err));
+    } finally {
+      setContributingToken(null);
     }
   };
 
@@ -101,7 +160,7 @@ export default function DashboardPage() {
       setNewRecipient('');
       setTimeout(() => setLastTxHash(null), 8000);
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Transaction was rejected or failed.');
+      setErrorMessage(formatWalletError(err));
     } finally {
       setIsRedirecting(false);
     }
@@ -122,7 +181,7 @@ export default function DashboardPage() {
       setLastTxHash(hash);
       setTimeout(() => setLastTxHash(null), 8000);
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Transaction was rejected or failed.');
+      setErrorMessage(formatWalletError(err));
     } finally {
       setIsRenouncing(false);
     }
@@ -135,10 +194,10 @@ export default function DashboardPage() {
           Non-Custodial Fee Vault
         </span>
         <h1 className="font-display text-3xl font-semibold text-white tracking-display mt-0.5">
-          Creator &amp; Treasury Hub
+          Creator &amp; Community Stock Treasury Hub
         </h1>
         <p className="text-sm text-muted mt-1">
-          Track equity fee accumulation, claim rewards, or direct protocol yields into Stock Treasury burns.
+          Track creator fee splits, public Community Stock Treasury receipts, settled equity purchases, and live B20 balances.
         </p>
       </Reveal>
 
@@ -147,7 +206,7 @@ export default function DashboardPage() {
         {[
           { id: 'METRICS' as const, label: 'Fee Claims' },
           { id: 'REDIRECT' as const, label: 'Fee Redirection' },
-          { id: 'COMMUNITY' as const, label: 'Stock Treasuries' },
+          { id: 'COMMUNITY' as const, label: `Stock Treasuries (${treasuryAlignedTokens.length})` },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -227,7 +286,7 @@ export default function DashboardPage() {
           <div className="max-w-md mx-auto space-y-1.5">
             <h3 className="font-display text-xl font-semibold text-white">No Managed Pools Yet</h3>
             <p className="text-xs text-muted leading-relaxed">
-              Launch a community token on Base Sepolia to track creator fees, execute equity buybacks, or direct yields to stock treasuries.
+              Launch a community token on Base Sepolia to track creator fees, execute equity buybacks, or configure a public Stock Treasury split.
             </p>
           </div>
           <div className="pt-2">
@@ -249,17 +308,17 @@ export default function DashboardPage() {
                   </div>
                   <p className="text-[11px] font-mono text-muted flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#7CA8FF]" strokeWidth={1.6} />
-                    ~${(totalCollected * currentToken.stockPriceUsd).toFixed(2)} USD
+                    ~${(totalCollected * currentToken.stockPriceUsd).toFixed(2)} USD ({currentToken.stockMultiplier.toFixed(4)}x mult)
                   </p>
                 </SpotlightCard>
 
                 <SpotlightCard className="p-5 space-y-2">
-                  <span className="text-xs text-muted block font-medium">Fee Recipient</span>
+                  <span className="text-xs text-muted block font-medium">Fee Recipient &amp; Treasury Split</span>
                   <div className="text-sm font-mono font-semibold text-white truncate">
-                    {currentToken.isTreasuryRedirected ? (
+                    {currentToken.isTreasuryRedirected && currentToken.treasuryShareBps === 10_000 ? (
                       <span className="text-[#00E599] flex items-center gap-1.5 font-sans text-xs">
                         <Building2 className="w-4 h-4" strokeWidth={1.6} />
-                        Stock Treasury Burn (0x...dEaD)
+                        100% Stock Treasury Burn
                       </span>
                     ) : (
                       currentToken.feeRecipient || 'Creator Address'
@@ -267,7 +326,9 @@ export default function DashboardPage() {
                   </div>
                   <p className="text-[11px] text-[#00E599] flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    Autonomous FeeVault routing
+                    {currentToken.treasuryShareBps > 0
+                      ? `${(currentToken.treasuryShareBps / 100).toFixed(0)}% routed to Stock Treasury`
+                      : 'Autonomous FeeVault routing'}
                   </p>
                 </SpotlightCard>
 
@@ -428,64 +489,166 @@ export default function DashboardPage() {
           )}
 
           {activeTab === 'COMMUNITY' && (
-            <SpotlightCard className="p-6 space-y-4">
-              <div className="flex items-center space-x-3">
-                <div className="p-3 bg-[#00E599]/10 rounded-xl text-[#00E599] border border-[#00E599]/30">
-                  <Building2 className="w-5 h-5" strokeWidth={1.6} />
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Treasury-Aligned Tokens
-                  </h2>
-                  <p className="text-xs text-muted">
-                    Tokens redirecting swap fees straight into permanent tokenized stock treasury burns.
-                  </p>
-                </div>
+            <div className="space-y-4">
+              {/* Public Community Stock Treasury Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <SpotlightCard className="p-5 space-y-1">
+                  <span className="text-[10px] uppercase tracking-micro text-muted block">
+                    Total Treasury Fees Received
+                  </span>
+                  <div className="font-mono text-xl font-semibold text-white tabular-nums">
+                    ${totalTreasuryReceivedUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </div>
+                  <span className="text-[11px] text-muted">Across {treasuryAlignedTokens.length} stock-treasury pools</span>
+                </SpotlightCard>
+
+                <SpotlightCard accent="emerald" className="p-5 space-y-1">
+                  <span className="text-[10px] uppercase tracking-micro text-[#00E599] block">
+                    Total Stock Settled / Purchased
+                  </span>
+                  <div className="font-mono text-xl font-semibold text-[#00E599] tabular-nums">
+                    ${totalTreasuryPurchasedUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </div>
+                  <span className="text-[11px] text-muted">On-chain verified B20 treasury holdings</span>
+                </SpotlightCard>
+
+                <SpotlightCard className="p-5 space-y-1">
+                  <span className="text-[10px] uppercase tracking-micro text-muted block">
+                    Pending Vault Balances
+                  </span>
+                  <div className="font-mono text-xl font-semibold text-[#7CA8FF] tabular-nums">
+                    ${totalTreasuryPendingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </div>
+                  <span className="text-[11px] text-muted">Ready for settlement or burn</span>
+                </SpotlightCard>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                {communityTokens
-                  .filter((t) => t.isTreasuryRedirected)
-                  .map((token) => (
-                    <div
-                      key={token.tokenAddress}
-                      className="p-4 bg-[#080B10] border border-white/[0.08] rounded-xl space-y-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2.5">
-                          <TokenEmblem symbol={token.symbol} size="sm" />
-                          <div>
-                            <span className="font-mono font-semibold text-white text-sm">${token.symbol}</span>
-                            <span className="text-xs text-muted ml-1.5">{token.name}</span>
+              {treasuryAlignedTokens.length === 0 ? (
+                <SpotlightCard className="p-8 text-center text-xs text-muted space-y-3">
+                  <Building2 className="w-6 h-6 text-[#00E599] mx-auto" strokeWidth={1.6} />
+                  <p>
+                    No active tokens have configured a Community Stock Treasury split yet. Launch a pool with a disclosed treasury percentage on `/launch` or redirect an existing pool to `0x...dEaD`.
+                  </p>
+                </SpotlightCard>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {treasuryAlignedTokens.map((token) => {
+                    const feesRecv =
+                      token.treasuryFeesRaw > 0
+                        ? token.treasuryFeesRaw
+                        : token.isTreasuryRedirected
+                        ? token.totalCollectedRawFees || 0
+                        : 0;
+                    const pendingBal =
+                      token.treasuryPendingRaw > 0
+                        ? token.treasuryPendingRaw
+                        : token.isTreasuryRedirected
+                        ? token.claimableRawFees || 0
+                        : 0;
+                    const purchasedBal =
+                      token.treasuryPurchasedRaw > 0
+                        ? token.treasuryPurchasedRaw
+                        : token.treasuryBurnedShares || 0;
+
+                    return (
+                      <SpotlightCard key={token.tokenAddress} className="p-5 space-y-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center space-x-2.5">
+                            <TokenEmblem symbol={token.symbol} size="md" />
+                            <div>
+                              <Link
+                                href={`/token/${token.tokenAddress}`}
+                                className="font-mono font-semibold text-white text-sm hover:text-[#00E599] transition-colors"
+                              >
+                                ${token.symbol}
+                              </Link>
+                              <span className="text-xs text-muted ml-1.5">{token.name}</span>
+                              <div className="text-[10px] font-mono text-muted mt-0.5">
+                                {token.treasuryShareBps > 0
+                                  ? `${(token.treasuryShareBps / 100).toFixed(0)}% Creator Split → ${
+                                      token.treasuryAddress.slice(0, 6)
+                                    }...${token.treasuryAddress.slice(-4)}`
+                                  : '100% Treasury Burn Vault'}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono bg-[#00E599]/10 text-[#00E599] px-2 py-0.5 rounded border border-[#00E599]/30">
+                            {token.pairedStockSymbol}
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-[#080B10] border border-white/[0.06] text-xs space-y-1.5 font-mono text-muted">
+                          <div className="flex justify-between">
+                            <span>Fees Received:</span>
+                            <span className="text-white tabular-nums">
+                              {feesRecv.toFixed(4)} {token.pairedStockSymbol} (${(feesRecv * token.stockPriceUsd).toFixed(2)})
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Stock Purchases Settled ({token.treasuryPurchaseCount || (purchasedBal > 0 ? 1 : 0)} tx):</span>
+                            <span className="text-[#00E599] tabular-nums">
+                              {purchasedBal.toFixed(4)} {token.pairedStockSymbol}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Pending Balance:</span>
+                            <span className="text-[#7CA8FF] tabular-nums">
+                              {pendingBal.toFixed(4)} {token.pairedStockSymbol}
+                            </span>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono bg-[#00E599]/10 text-[#00E599] px-2 py-0.5 rounded border border-[#00E599]/30">
-                          Aligned
-                        </span>
-                      </div>
 
-                      <div className="text-xs space-y-1 font-mono text-muted">
-                        <div className="flex justify-between">
-                          <span>Paired Equity:</span>
-                          <span className="text-white">{token.pairedStockSymbol}</span>
+                        <div className="flex flex-wrap gap-2">
+                          <TactileButton
+                            variant="emerald"
+                            disabled={!isConnected || pendingBal <= 0 || settlingToken === token.tokenAddress}
+                            onClick={() => handleSettleTreasury(token.tokenAddress)}
+                            className="flex-1 py-2 text-xs space-x-1"
+                          >
+                            {settlingToken === token.tokenAddress ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                            ) : (
+                              <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            )}
+                            <span>Settle Pending</span>
+                          </TactileButton>
+
+                          <div className="flex items-center gap-1.5 flex-1">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              placeholder={`+ ${token.pairedStockSymbol}`}
+                              value={contribAmounts[token.tokenAddress] || ''}
+                              onChange={(e) =>
+                                setContribAmounts((prev) => ({
+                                  ...prev,
+                                  [token.tokenAddress]: e.target.value,
+                                }))
+                              }
+                              className="w-24 px-2.5 py-2 rounded-lg bg-[#080B10] border border-white/[0.08] text-xs font-mono text-white focus:outline-none focus:border-[#00E599]"
+                            />
+                            <TactileButton
+                              variant="secondary"
+                              disabled={
+                                !isConnected ||
+                                !(parseFloat(contribAmounts[token.tokenAddress] || '0') > 0) ||
+                                contributingToken === token.tokenAddress
+                              }
+                              onClick={() => handleContributeTreasury(token.tokenAddress)}
+                              className="px-3 py-2 text-xs space-x-1"
+                            >
+                              <Coins className="w-3.5 h-3.5 text-[#00E599]" strokeWidth={1.6} />
+                              <span>Fund</span>
+                            </TactileButton>
+                          </div>
                         </div>
-                        <div className="flex justify-between">
-                          <span>Burned Balance:</span>
-                          <span className="text-[#00E599]">
-                            {(token.treasuryBurnedShares || 0).toFixed(4)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Pending Burn:</span>
-                          <span className="text-white">
-                            {(token.claimableRawFees || 0).toFixed(4)} {token.pairedStockSymbol}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            </SpotlightCard>
+                      </SpotlightCard>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
         </>
       )}

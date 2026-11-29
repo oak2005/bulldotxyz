@@ -54,6 +54,57 @@ export const STOCK_ABI = [
     outputs: [{ name: '', type: 'uint256' }],
     stateMutability: 'view',
   },
+  {
+    type: 'function',
+    name: 'isAuthorized',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'bool' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'blockedAddresses',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'bool' }],
+    stateMutability: 'view',
+  },
+] as const;
+
+export const AGGREGATOR_V3_ABI = [
+  {
+    type: 'function',
+    name: 'decimals',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint8' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'latestRoundData',
+    inputs: [],
+    outputs: [
+      { name: 'roundId', type: 'uint80' },
+      { name: 'answer', type: 'int256' },
+      { name: 'startedAt', type: 'uint256' },
+      { name: 'updatedAt', type: 'uint256' },
+      { name: 'answeredInRound', type: 'uint80' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'totalReturnAnswer',
+    inputs: [],
+    outputs: [{ name: '', type: 'int256' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'isMarketOpen',
+    inputs: [],
+    outputs: [{ name: '', type: 'bool' }],
+    stateMutability: 'view',
+  },
 ] as const;
 
 export const FACTORY_ABI = [
@@ -181,6 +232,49 @@ export const FACTORY_ABI = [
     ],
     stateMutability: 'nonpayable',
   },
+  {
+    type: 'function',
+    name: 'b20Registry',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'getStockCurveConfig',
+    inputs: [{ name: 'b20Stock', type: 'address' }],
+    outputs: [
+      { name: 'initialVirtualShares', type: 'uint256' },
+      { name: 'targetShares', type: 'uint256' },
+      { name: 'configured', type: 'bool' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'createBondingCurveWithTreasury',
+    inputs: [
+      {
+        name: 'params',
+        type: 'tuple',
+        components: [
+          { name: 'name', type: 'string' },
+          { name: 'symbol', type: 'string' },
+          { name: 'b20Stock', type: 'address' },
+          { name: 'feeRecipient', type: 'address' },
+          { name: 'creatorFeeBps', type: 'uint16' },
+          { name: 'maxWalletBps', type: 'uint16' },
+        ],
+      },
+      { name: 'treasuryAddress', type: 'address' },
+      { name: 'treasuryShareBps', type: 'uint16' },
+    ],
+    outputs: [
+      { name: 'token', type: 'address' },
+      { name: 'curve', type: 'address' },
+    ],
+    stateMutability: 'nonpayable',
+  },
 ] as const;
 
 export const BONDING_CURVE_ABI = [
@@ -237,6 +331,13 @@ export const BONDING_CURVE_ABI = [
   {
     type: 'function',
     name: 'creatorFeeBps',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'initialVirtualShares',
     inputs: [],
     outputs: [{ name: '', type: 'uint256' }],
     stateMutability: 'view',
@@ -478,6 +579,45 @@ export const ROUTER_ABI = [
     outputs: [{ name: 'b20Out', type: 'uint256' }],
     stateMutability: 'nonpayable',
   },
+  {
+    type: 'function',
+    name: 'ethPoolConfigs',
+    inputs: [{ name: 'b20Stock', type: 'address' }],
+    outputs: [
+      { name: 'fee', type: 'uint24' },
+      { name: 'tickSpacing', type: 'int24' },
+      { name: 'configured', type: 'bool' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'getDetailedQuote',
+    inputs: [
+      { name: 'tokenOrCurve', type: 'address' },
+      { name: 'b20Stock', type: 'address' },
+      { name: 'amountIn', type: 'uint256' },
+      { name: 'isTokenToStock', type: 'bool' },
+      { name: 'useEthRoute', type: 'bool' },
+    ],
+    outputs: [
+      {
+        name: 'q',
+        type: 'tuple',
+        components: [
+          { name: 'amountOut', type: 'uint256' },
+          { name: 'intermediateStockOut', type: 'uint256' },
+          { name: 'creatorFeeB20', type: 'uint256' },
+          { name: 'protocolFeeB20', type: 'uint256' },
+          { name: 'poolFeeB20', type: 'uint256' },
+          { name: 'ethHopFeeB20', type: 'uint256' },
+          { name: 'totalFeeB20', type: 'uint256' },
+          { name: 'priceImpactBps', type: 'uint256' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
+  },
 ] as const;
 
 export const FEE_VAULT_ABI = [
@@ -513,12 +653,63 @@ export const FEE_VAULT_ABI = [
   },
   {
     type: 'function',
+    name: 'getCommunityTreasuryMetrics',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'stock', type: 'address' },
+    ],
+    outputs: [
+      { name: 'treasuryAddress', type: 'address' },
+      { name: 'shareBps', type: 'uint16' },
+      { name: 'feesReceivedRaw', type: 'uint256' },
+      { name: 'feesReceivedShares', type: 'uint256' },
+      { name: 'pendingRaw', type: 'uint256' },
+      { name: 'purchasedRaw', type: 'uint256' },
+      { name: 'purchasedShares', type: 'uint256' },
+      { name: 'purchaseCount', type: 'uint256' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
     name: 'claimFees',
     inputs: [
       { name: 'token', type: 'address' },
       { name: 'stock', type: 'address' },
     ],
     outputs: [{ name: 'claimedRaw', type: 'uint256' }],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'configureCommunityTreasury',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'treasuryAddr', type: 'address' },
+      { name: 'shareBps', type: 'uint16' },
+    ],
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'settleTreasuryAllocation',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'stock', type: 'address' },
+    ],
+    outputs: [{ name: 'settledRaw', type: 'uint256' }],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'contributeToStockTreasury',
+    inputs: [
+      { name: 'token', type: 'address' },
+      { name: 'stock', type: 'address' },
+      { name: 'rawAmount', type: 'uint256' },
+    ],
+    outputs: [],
     stateMutability: 'nonpayable',
   },
   {
@@ -537,6 +728,28 @@ export const FEE_VAULT_ABI = [
     inputs: [{ name: 'token', type: 'address' }],
     outputs: [],
     stateMutability: 'nonpayable',
+  },
+] as const;
+
+export const B20_REGISTRY_ABI = [
+  {
+    type: 'function',
+    name: 'getStockInfo',
+    inputs: [{ name: 'token', type: 'address' }],
+    outputs: [
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'ticker', type: 'string' },
+          { name: 'cusip', type: 'string' },
+          { name: 'tokenAddress', type: 'address' },
+          { name: 'oracleFeed', type: 'address' },
+          { name: 'isVerified', type: 'bool' },
+        ],
+      },
+    ],
+    stateMutability: 'view',
   },
 ] as const;
 

@@ -21,9 +21,11 @@ import {
   parseUnits,
   zeroAddress,
 } from 'viem';
-import { VERIFIED_B20_STOCKS } from '../config/stocks';
+import { VERIFIED_B20_STOCKS, getUsEquityMarketStatus } from '../config/stocks';
 import { CONTRACT_CONFIGS } from '../config/contracts';
 import {
+  AGGREGATOR_V3_ABI,
+  B20_REGISTRY_ABI,
   BONDING_CURVE_ABI,
   ERC20_ABI,
   FACTORY_ABI,
@@ -42,6 +44,16 @@ export interface PricePoint {
   priceUsd: number;
 }
 
+export interface StockCurveThreshold {
+  initialVirtualShares: number;
+  targetShares: number;
+  multiplier: number;
+  spotUsd: number;
+  totalReturnUsd: number;
+  isMarketOpen: boolean;
+  marketStatusNote: string;
+}
+
 export interface TokenPair {
   tokenAddress: Address;
   curveAddress: Address;
@@ -52,12 +64,19 @@ export interface TokenPair {
   isGraduated: boolean;
   ratePerStock: number;
   stockPriceUsd: number;
+  stockMultiplier: number;
+  equitySpotUsd: number;
+  equityTotalReturnUsd: number;
+  isMarketOpen: boolean;
+  marketStatusNote: string;
   b20Reserve: number;
   tokenReserve: number;
   creatorFeeBps: number;
   mode: 'CURVE' | 'INSTANT' | 'GRADUATED';
   sharesAccumulated: number;
+  initialVirtualShares: number;
   targetShares: number;
+  graduationTargetUsd: number;
   maxWalletBps?: number;
   maxWalletTokens?: number;
   creatorAddress?: string;
@@ -69,6 +88,13 @@ export interface TokenPair {
   claimableRawFees?: number;
   totalCollectedRawFees?: number;
   treasuryBurnedShares?: number;
+  treasuryAddress: string;
+  treasuryShareBps: number;
+  treasuryFeesRaw: number;
+  treasuryPendingRaw: number;
+  treasuryPurchasedRaw: number;
+  treasuryPurchasedShares: number;
+  treasuryPurchaseCount: number;
   volumeB20: number;
   pricePoints: PricePoint[];
 }
@@ -79,6 +105,10 @@ export interface SwapQuoteResult {
   intermediateStockOut: number;
   feeWei: bigint;
   fee: number;
+  creatorFee: number;
+  protocolFee: number;
+  poolFee: number;
+  ethHopFee: number;
   priceImpactBps: number;
 }
 
@@ -92,6 +122,7 @@ interface ProtocolContextType {
   ethBalance: number;
   ethStockPoolReady: Record<string, boolean>;
   stockBalances: Record<string, number>;
+  stockStates: Record<string, StockCurveThreshold>;
   tokenBalances: Record<string, number>;
   communityTokens: TokenPair[];
   refreshProtocolState: () => Promise<void>;
@@ -122,9 +153,12 @@ interface ProtocolContextType {
     antiDumpMode: string;
     feeDestination: 'CREATOR' | 'STOCK_TREASURY' | 'CUSTOM';
     customRecipient?: string;
+    treasuryShareBps?: number;
   }) => Promise<{ txHash: string; token: TokenPair }>;
   executeClaimFees: (tokenIdentifier: string) => Promise<string>;
   executeBurnFeesToTreasury: (tokenIdentifier: string) => Promise<string>;
+  executeSettleTreasury: (tokenIdentifier: string) => Promise<string>;
+  executeContributeToTreasury: (tokenIdentifier: string, rawAmount: string) => Promise<string>;
   executeRedirectFees: (tokenIdentifier: string, newRecipient: string) => Promise<string>;
   executeRenounceManagement: (tokenIdentifier: string) => Promise<string>;
   isFaucetOpen: boolean;
@@ -139,36 +173,51 @@ const ProtocolContext = createContext<ProtocolContextType | null>(null);
 function toWeiSafe(amount: number | string): bigint {
   const str = typeof amount === 'number' ? amount.toFixed(18) : amount.trim();
   if (!str || Number.isNaN(Number(str)) || Number(str) <= 0) return BigInt(0);
-  // Normalize scientific notation or overly long decimals to <= 18 decimal places
   const num = Number(str);
   const fixed = num.toFixed(18).replace(/\.?0+$/, '') || '0';
   return parseUnits(fixed, 18);
 }
 
-function formatWalletError(err: any): string {
-  const msg = err?.shortMessage || err?.message || 'Transaction failed.';
+export function formatWalletError(err: any): string {
+  const raw = err?.cause?.data || err?.data || '';
+  const msg = `${err?.shortMessage || ''} ${err?.message || ''} ${typeof raw === 'string' ? raw : ''}`.trim();
+
   if (msg.includes('User rejected') || msg.includes('User denied') || err?.name === 'UserRejectedRequestError') {
     return 'Transaction cancelled in wallet.';
   }
+  if (
+    msg.includes('AddressBlocked') ||
+    msg.includes('0x8b063d73') ||
+    msg.toLowerCase().includes('isauthorized') ||
+    msg.toLowerCase().includes('blocked')
+  ) {
+    return 'Blocked by Coinbase B20 compliance policy (isAuthorized = false). This address is restricted from holding or transferring tokenized equity tokens.';
+  }
   if (msg.includes('MaxWalletExceeded')) {
-    return 'Trade exceeds the token anti-sniper max-wallet cap. Reduce trade amount.';
+    return 'Trade exceeds the curve-phase max-wallet speed bump. Reduce trade size or graduate pool.';
   }
   if (msg.includes('SlippageExceeded')) {
     return 'Slippage tolerance exceeded. Increase slippage or lower trade size.';
   }
+  if (msg.includes('CurveAlreadyGraduated')) {
+    return 'This bonding curve has graduated to Uniswap v4. Refresh quotes to route directly via PoolManager.';
+  }
+  if (msg.includes('InvalidCurveConfig')) {
+    return 'Invalid stock threshold parameters: target shares exceed 800M curve token capacity.';
+  }
   if (msg.includes('ZeroAmount')) {
-    return 'No claimable fees available on-chain yet.';
+    return 'No claimable fees or treasury balance available on-chain yet.';
   }
   if (msg.includes('Unauthorized')) {
-    return 'Only the designated token manager wallet can perform this action.';
+    return 'Only the designated token manager or treasury wallet can perform this action.';
   }
   if (msg.includes('PoolNotInitialized')) {
     return 'ETH/Stock Uniswap v4 pool is not seeded yet on this network. Use Direct Stock swap or seed the pool first.';
   }
   if (msg.includes('InsufficientBalance') || msg.includes('TransferFailed')) {
-    return 'Insufficient token balance or allowance for this transaction.';
+    return 'Insufficient token balance, allowance, or B20 transfer restriction prevented settlement.';
   }
-  return msg;
+  return err?.shortMessage || err?.message || 'Transaction failed.';
 }
 
 const DEFAULT_STOCK_BALANCES: Record<string, number> = {
@@ -261,6 +310,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
   const [ethBalance, setEthBalance] = useState<number>(0);
   const [ethStockPoolReady, setEthStockPoolReady] = useState<Record<string, boolean>>({});
   const [stockBalances, setStockBalances] = useState<Record<string, number>>(DEFAULT_STOCK_BALANCES);
+  const [stockStates, setStockStates] = useState<Record<string, StockCurveThreshold>>({});
   const [tokenBalances, setTokenBalances] = useState<Record<string, number>>({});
   const [communityTokens, setCommunityTokens] = useState<TokenPair[]>([]);
   const [treasuryFeeBps, setTreasuryFeeBps] = useState<number>(MAX_TREASURY_FEE_BPS);
@@ -311,27 +361,130 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
 
     const activeUserOnSepolia = isConnected && address && chainId === baseSepolia.id ? address : undefined;
+    const marketSchedule = getUsEquityMarketStatus();
 
     try {
-      // 1. Read user's real ETH & Base Sepolia stock balances + Uniswap v4 ETH/Stock pool availability
-      const ethPoolStatusResults = await Promise.all(
-        VERIFIED_B20_STOCKS.map((stock) =>
-          publicClient
-            .readContract({
-              address: sepoliaConfig.router,
-              abi: ROUTER_ABI,
-              functionName: 'getEthStockReserves',
-              args: [stock.address[baseSepolia.id]],
-            })
-            .then((res) => BigInt(res[1]) > BigInt(0))
-            .catch(() => false)
-        )
+      // 1. Read ETH/Stock pools, multipliers, registry price feeds, and per-stock curve thresholds
+      const b20RegistryAddr = await publicClient
+        .readContract({
+          address: sepoliaConfig.factory,
+          abi: FACTORY_ABI,
+          functionName: 'b20Registry',
+        })
+        .catch(() => sepoliaConfig.b20Registry);
+
+      const perStockResults = await Promise.all(
+        VERIFIED_B20_STOCKS.map(async (stock) => {
+          const stockAddr = stock.address[baseSepolia.id];
+          const [poolRes, multRaw, curveCfg, stockInfo] = await Promise.all([
+            publicClient
+              .readContract({
+                address: sepoliaConfig.router,
+                abi: ROUTER_ABI,
+                functionName: 'getEthStockReserves',
+                args: [stockAddr],
+              })
+              .then((res) => BigInt(res[1]) > BigInt(0))
+              .catch(() => false),
+            publicClient
+              .readContract({
+                address: stockAddr,
+                abi: STOCK_ABI,
+                functionName: 'multiplier',
+              })
+              .catch(() => BigInt(1e18)),
+            publicClient
+              .readContract({
+                address: sepoliaConfig.factory,
+                abi: FACTORY_ABI,
+                functionName: 'getStockCurveConfig',
+                args: [stockAddr],
+              })
+              .catch(() => [BigInt(0), BigInt(0), false] as const),
+            b20RegistryAddr && b20RegistryAddr !== zeroAddress
+              ? publicClient
+                  .readContract({
+                    address: b20RegistryAddr as Address,
+                    abi: B20_REGISTRY_ABI,
+                    functionName: 'getStockInfo',
+                    args: [stockAddr],
+                  })
+                  .catch(() => null)
+              : Promise.resolve(null),
+          ]);
+
+          const mult = Number(formatUnits(multRaw, 18)) || 1;
+          let spotUsd = stock.referencePriceUsd;
+          let totalReturnUsd = spotUsd * (mult * (1 + stock.annualYieldBps / 10_000));
+          let isMarketOpen = marketSchedule.isOpen;
+          let marketStatusNote = marketSchedule.label;
+
+          const feedAddr = stockInfo?.oracleFeed || stock.oracleFeed?.[baseSepolia.id];
+          if (feedAddr && feedAddr !== zeroAddress) {
+            try {
+              const [roundData, trRaw, feedOpen] = await Promise.all([
+                publicClient.readContract({
+                  address: feedAddr as Address,
+                  abi: AGGREGATOR_V3_ABI,
+                  functionName: 'latestRoundData',
+                }),
+                publicClient
+                  .readContract({
+                    address: feedAddr as Address,
+                    abi: AGGREGATOR_V3_ABI,
+                    functionName: 'totalReturnAnswer',
+                  })
+                  .catch(() => BigInt(0)),
+                publicClient
+                  .readContract({
+                    address: feedAddr as Address,
+                    abi: AGGREGATOR_V3_ABI,
+                    functionName: 'isMarketOpen',
+                  })
+                  .catch(() => marketSchedule.isOpen),
+              ]);
+              const feedSpot = Number(roundData[1]) / 1e8;
+              if (feedSpot > 0) {
+                spotUsd = feedSpot;
+                totalReturnUsd = trRaw > BigInt(0) ? Number(trRaw) / 1e8 : spotUsd * mult;
+              }
+              isMarketOpen = Boolean(feedOpen);
+              marketStatusNote = isMarketOpen ? 'Chainlink Feed Active' : 'Equity Market Closed (Feed Paused)';
+            } catch {}
+          }
+
+          const configured = Boolean(curveCfg[2]);
+          const initShares = configured
+            ? Number(formatUnits(curveCfg[0], 18))
+            : stock.defaultInitialVirtualShares;
+          const targetShares = configured
+            ? Number(formatUnits(curveCfg[1], 18))
+            : stock.defaultTargetShares;
+
+          return {
+            symbol: stock.symbol,
+            poolReady: poolRes,
+            threshold: {
+              initialVirtualShares: initShares,
+              targetShares,
+              multiplier: mult,
+              spotUsd,
+              totalReturnUsd,
+              isMarketOpen,
+              marketStatusNote,
+            } satisfies StockCurveThreshold,
+          };
+        })
       );
+
       const nextPoolReady: Record<string, boolean> = {};
-      VERIFIED_B20_STOCKS.forEach((stock, idx) => {
-        nextPoolReady[stock.symbol] = ethPoolStatusResults[idx];
+      const nextStockStates: Record<string, StockCurveThreshold> = {};
+      perStockResults.forEach((item) => {
+        nextPoolReady[item.symbol] = item.poolReady;
+        nextStockStates[item.symbol] = item.threshold;
       });
       setEthStockPoolReady(nextPoolReady);
+      setStockStates(nextStockStates);
 
       if (activeUserOnSepolia) {
         const [nativeBalRaw, ...stockBalResults] = await Promise.all([
@@ -358,7 +511,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         setStockBalances(DEFAULT_STOCK_BALANCES);
       }
 
-      // 2. Read live protocol fee settings & all launched tokens from BulldotFactory on Base Sepolia
+      // 2. Read live protocol fee settings & all launched tokens from BulldotFactory
       const [feeBpsRaw, feeRecipRaw, tokenCountRaw] = await Promise.all([
         publicClient
           .readContract({
@@ -394,7 +547,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // 3. Fetch launched token addresses (newest first)
       const tokenAddresses = await Promise.all(
         Array.from({ length: totalTokens }, (_, idx) =>
           publicClient.readContract({
@@ -423,7 +575,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
           ? latestBlock - BigInt(9000)
           : sepoliaConfig.deploymentBlock;
 
-      // Only query InstantPoolLaunched logs if any token uses Instant Pool mode (curve === zeroAddress)
       let instantLogs: any[] = [];
       if (curveAddresses.some((c) => c === zeroAddress)) {
         try {
@@ -482,6 +633,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
             let b20Reserve = 0;
             let tokenReserve = 1_000_000_000;
             let sharesAccumulated = 0;
+            let initialVirtualShares = 30;
             let targetShares = 50;
             let isGraduated = false;
             let ratePerStock = 35_766_667;
@@ -500,6 +652,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                 curveFeeBpsRaw,
                 curveMaxWalletRaw,
                 liquidityData,
+                initVirtRaw,
               ] = await Promise.all([
                 publicClient.readContract({
                   address: curveAddr,
@@ -531,6 +684,13 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                   abi: BONDING_CURVE_ABI,
                   functionName: 'getPoolLiquidity',
                 }),
+                publicClient
+                  .readContract({
+                    address: curveAddr,
+                    abi: BONDING_CURVE_ABI,
+                    functionName: 'initialVirtualShares',
+                  })
+                  .catch(() => BigInt(0)),
               ]);
 
               pairedStockAddr = stockAddr;
@@ -546,6 +706,8 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               tokenReserve = Number(formatUnits(tokenBal, 18));
               sharesAccumulated = Number(formatUnits(sharesAcc, 18));
               targetShares = Number(formatUnits(targetSh, 18));
+              initialVirtualShares =
+                initVirtRaw > BigInt(0) ? Number(formatUnits(initVirtRaw, 18)) : 30;
               isGraduated = grad;
               mode = grad ? 'GRADUATED' : 'CURVE';
 
@@ -577,7 +739,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               mode = 'INSTANT';
               isGraduated = true;
 
-              // 1. Resolve paired stock directly via Factory.tokenToStock if available, else logs, else PoolManager scan
               const directStock = await publicClient
                 .readContract({
                   address: sepoliaConfig.factory,
@@ -603,7 +764,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                   if (b20Reserve > 0) ratePerStock = tokenReserve / b20Reserve;
                   sharesAccumulated = b20Reserve;
                 } else {
-                  // Scan initialized v4 pools across verified B20 stocks so pools >9000 blocks old still match
                   const candidates = await Promise.all(
                     VERIFIED_B20_STOCKS.map((s) =>
                       readV4TokenStockReservesDirect(
@@ -629,7 +789,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                 }
               }
 
-              // 2. Always query live Uniswap v4 PoolManager reserves to verify active liquidity & live spot rate
               const v4Res = await readV4TokenStockReservesDirect(
                 publicClient,
                 sepoliaConfig.poolManager,
@@ -655,23 +814,68 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                 (s) => s.address[baseSepolia.id].toLowerCase() === pairedStockAddr.toLowerCase()
               ) || VERIFIED_B20_STOCKS[0];
 
-            const feeMetrics = await publicClient
-              .readContract({
-                address: sepoliaConfig.feeVault,
-                abi: FEE_VAULT_ABI,
-                functionName: 'getFeeMetrics',
-                args: [tokenAddr, pairedStockAddr],
-              })
-              .catch(() => [BigInt(0), BigInt(0), BigInt(0), BigInt(0), BigInt(1e18)] as const);
+            const liveStockState = nextStockStates[matchedStock.symbol] || {
+              initialVirtualShares: matchedStock.defaultInitialVirtualShares,
+              targetShares: matchedStock.defaultTargetShares,
+              multiplier: 1,
+              spotUsd: matchedStock.referencePriceUsd,
+              totalReturnUsd: matchedStock.referencePriceUsd,
+              isMarketOpen: marketSchedule.isOpen,
+              marketStatusNote: marketSchedule.label,
+            };
+
+            const [feeMetrics, treasuryMetrics] = await Promise.all([
+              publicClient
+                .readContract({
+                  address: sepoliaConfig.feeVault,
+                  abi: FEE_VAULT_ABI,
+                  functionName: 'getFeeMetrics',
+                  args: [tokenAddr, pairedStockAddr],
+                })
+                .catch(() => [BigInt(0), BigInt(0), BigInt(0), BigInt(0), BigInt(1e18)] as const),
+              publicClient
+                .readContract({
+                  address: sepoliaConfig.feeVault,
+                  abi: FEE_VAULT_ABI,
+                  functionName: 'getCommunityTreasuryMetrics',
+                  args: [tokenAddr, pairedStockAddr],
+                })
+                .catch(() => null),
+            ]);
 
             const totalReceived = Number(formatUnits(feeMetrics[0], 18));
             const rawClaimed = Number(formatUnits(feeMetrics[2], 18));
             const pendingRaw = Number(formatUnits(feeMetrics[3], 18));
+            const multFromVault = Number(formatUnits(feeMetrics[4], 18));
+            const stockMultiplier = multFromVault > 0 ? multFromVault : liveStockState.multiplier;
             const isDead = feeRecipient.toLowerCase() === DEAD_ADDRESS.toLowerCase();
 
-            // Fetch real on-chain trade logs for curve price & volume history (bounded range)
+            const treasuryAddress = treasuryMetrics ? treasuryMetrics[0] : isDead ? DEAD_ADDRESS : zeroAddress;
+            const treasuryShareBps = treasuryMetrics ? Number(treasuryMetrics[1]) : isDead ? 10_000 : 0;
+            const treasuryFeesRaw = treasuryMetrics
+              ? Number(formatUnits(treasuryMetrics[2], 18))
+              : isDead
+              ? totalReceived
+              : 0;
+            const treasuryPendingRaw = treasuryMetrics
+              ? Number(formatUnits(treasuryMetrics[4], 18))
+              : isDead
+              ? pendingRaw
+              : 0;
+            const treasuryPurchasedRaw = treasuryMetrics
+              ? Number(formatUnits(treasuryMetrics[5], 18))
+              : isDead
+              ? rawClaimed
+              : 0;
+            const treasuryPurchasedShares = treasuryMetrics
+              ? Number(formatUnits(treasuryMetrics[6], 18))
+              : isDead
+              ? rawClaimed / Math.max(1e-9, stockMultiplier)
+              : 0;
+            const treasuryPurchaseCount = treasuryMetrics ? Number(treasuryMetrics[7]) : isDead && rawClaimed > 0 ? 1 : 0;
+
             const spotPriceB20 = ratePerStock > 0 ? 1 / ratePerStock : 0;
-            const spotPriceUsd = spotPriceB20 * matchedStock.referencePriceUsd;
+            const spotPriceUsd = spotPriceB20 * liveStockState.spotUsd;
 
             if (curveAddr !== zeroAddress) {
               try {
@@ -711,7 +915,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                     return {
                       time: i === combined.length - 1 ? 'Now' : `Block #${ev.blockNumber.toString().slice(-4)}`,
                       priceB20: tradePriceB20,
-                      priceUsd: tradePriceB20 * matchedStock.referencePriceUsd,
+                      priceUsd: tradePriceB20 * liveStockState.spotUsd,
                     };
                   });
                 }
@@ -736,24 +940,38 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               pairedStockSymbol: matchedStock.symbol,
               isGraduated,
               ratePerStock,
-              stockPriceUsd: matchedStock.referencePriceUsd,
+              stockPriceUsd: liveStockState.spotUsd,
+              stockMultiplier,
+              equitySpotUsd: liveStockState.spotUsd,
+              equityTotalReturnUsd: liveStockState.totalReturnUsd,
+              isMarketOpen: liveStockState.isMarketOpen,
+              marketStatusNote: liveStockState.marketStatusNote,
               b20Reserve,
               tokenReserve,
               creatorFeeBps,
               mode,
               sharesAccumulated,
+              initialVirtualShares,
               targetShares,
+              graduationTargetUsd: targetShares * liveStockState.spotUsd,
               maxWalletBps,
               maxWalletTokens,
               creatorAddress: creator,
               feeRecipient,
               tokenManager: vaultManager,
               isManagerRenounced: vaultManager === zeroAddress,
-              isTreasuryRedirected: isDead,
+              isTreasuryRedirected: isDead || treasuryShareBps > 0,
               hasActiveLiquidity,
               claimableRawFees: pendingRaw,
               totalCollectedRawFees: totalReceived,
-              treasuryBurnedShares: isDead ? rawClaimed : 0,
+              treasuryBurnedShares: isDead ? rawClaimed : treasuryPurchasedShares,
+              treasuryAddress,
+              treasuryShareBps,
+              treasuryFeesRaw,
+              treasuryPendingRaw,
+              treasuryPurchasedRaw,
+              treasuryPurchasedShares,
+              treasuryPurchaseCount,
               volumeB20,
               pricePoints,
             };
@@ -781,7 +999,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
   }, [refreshProtocolState]);
 
-  // 1. On-Chain Faucet: calls MockB20Stock.faucet() directly on Base Sepolia
   const claimFaucet = async (stockSymbol: string = 'bCOIN'): Promise<string> => {
     await ensureSepoliaWallet();
     const stock = VERIFIED_B20_STOCKS.find((s) => s.symbol === stockSymbol);
@@ -816,7 +1033,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     setFaucetTxHash(null);
   };
 
-  // 2. Live On-Chain Swap Quote via BulldotRouter (Direct Stock <-> Meme OR 2-hop ETH <-> Stock <-> Meme)
+  // Unified Pre-Trade Fee & Output Quote (uses V3 getDetailedQuote with deterministic V2 fallback breakdown)
   const getSwapQuote = async (
     tokenAddress: Address,
     stockAddress: Address,
@@ -830,6 +1047,10 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
       intermediateStockOut: 0,
       feeWei: BigInt(0),
       fee: 0,
+      creatorFee: 0,
+      protocolFee: 0,
+      poolFee: 0,
+      ethHopFee: 0,
       priceImpactBps: 0,
     };
     if (!publicClient || !tokenAddress) return emptyQuote;
@@ -843,7 +1064,45 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
       return emptyQuote;
     }
 
+    // 1. Try V3 BulldotRouter.getDetailedQuote first
     try {
+      const detailed = await publicClient.readContract({
+        address: sepoliaConfig.router,
+        abi: ROUTER_ABI,
+        functionName: 'getDetailedQuote',
+        args: [tokenAddress, stockAddress, amountWei, isTokenToStock, useEthRoute],
+      });
+      return {
+        amountOutWei: detailed.amountOut,
+        amountOut: Number(formatUnits(detailed.amountOut, 18)),
+        intermediateStockOut: Number(formatUnits(detailed.intermediateStockOut, 18)),
+        feeWei: detailed.totalFeeB20,
+        fee: Number(formatUnits(detailed.totalFeeB20, 18)),
+        creatorFee: Number(formatUnits(detailed.creatorFeeB20, 18)),
+        protocolFee: Number(formatUnits(detailed.protocolFeeB20, 18)),
+        poolFee: Number(formatUnits(detailed.poolFeeB20, 18)),
+        ethHopFee: Number(formatUnits(detailed.ethHopFeeB20, 18)),
+        priceImpactBps: Number(detailed.priceImpactBps),
+      };
+    } catch {
+      // Fall through cleanly to V2 router compatibility
+    }
+
+    try {
+      const ethCfg = await publicClient
+        .readContract({
+          address: sepoliaConfig.router,
+          abi: ROUTER_ABI,
+          functionName: 'ethPoolConfigs',
+          args: [stockAddress],
+        })
+        .catch(() => [500, 10, false] as const);
+      const ethPoolFeeRate = (ethCfg[2] ? Number(ethCfg[0]) : 3000) / 1_000_000;
+
+      const cBps = tokenMeta?.creatorFeeBps ?? 100;
+      const pBps = tokenMeta?.isGraduated ? 0 : treasuryFeeBps;
+      const isCurve = tokenMeta ? !tokenMeta.isGraduated : true;
+
       if (useEthRoute) {
         const [outWei, estStockWei, feeWei, priceImpactBpsRaw] = await publicClient.readContract({
           address: sepoliaConfig.router,
@@ -851,12 +1110,30 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
           functionName: isTokenToStock ? 'getQuoteTokensToEth' : 'getQuoteEthToTokens',
           args: [tokenAddress, stockAddress, amountWei],
         });
+        const interStock = Number(formatUnits(estStockWei, 18));
+        const totalFee = Number(formatUnits(feeWei, 18));
+        const ethHopFee = interStock * ethPoolFeeRate;
+        const remainingFee = Math.max(0, totalFee - ethHopFee);
+        let creatorFee = 0;
+        let protocolFee = 0;
+        let poolFee = 0;
+        if (isCurve && cBps + pBps > 0) {
+          protocolFee = remainingFee * (pBps / (cBps + pBps));
+          creatorFee = remainingFee - protocolFee;
+        } else {
+          poolFee = remainingFee;
+        }
+
         return {
           amountOutWei: outWei,
           amountOut: Number(formatUnits(outWei, 18)),
-          intermediateStockOut: Number(formatUnits(estStockWei, 18)),
+          intermediateStockOut: interStock,
           feeWei,
-          fee: Number(formatUnits(feeWei, 18)),
+          fee: totalFee,
+          creatorFee,
+          protocolFee,
+          poolFee,
+          ethHopFee,
           priceImpactBps: Number(priceImpactBpsRaw),
         };
       }
@@ -867,12 +1144,27 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         functionName: 'getQuote',
         args: [tokenAddress, amountWei, isTokenToStock],
       });
+      const totalFee = Number(formatUnits(feeWei, 18));
+      let creatorFee = 0;
+      let protocolFee = 0;
+      let poolFee = 0;
+      if (isCurve && cBps + pBps > 0) {
+        protocolFee = totalFee * (pBps / (cBps + pBps));
+        creatorFee = totalFee - protocolFee;
+      } else {
+        poolFee = totalFee;
+      }
+
       return {
         amountOutWei,
         amountOut: Number(formatUnits(amountOutWei, 18)),
         intermediateStockOut: 0,
         feeWei,
-        fee: Number(formatUnits(feeWei, 18)),
+        fee: totalFee,
+        creatorFee,
+        protocolFee,
+        poolFee,
+        ethHopFee: 0,
         priceImpactBps: Number(priceImpactBpsRaw),
       };
     } catch {
@@ -880,7 +1172,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // 3. Exact ERC-20 Approval to BulldotRouter (skipped automatically if allowance >= needed)
   const executeApproval = async (assetAddress: Address, amountHuman: string): Promise<string> => {
     await ensureSepoliaWallet();
     if (assetAddress === zeroAddress) {
@@ -915,7 +1206,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // 4. Genuine On-Chain Swap via BulldotRouter (Direct OR 2-Hop ETH <-> Stock <-> Meme)
   const executeSwap = async ({
     tokenAddress,
     stockAddress,
@@ -975,7 +1265,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // 5. Genuine On-Chain Launch via BulldotFactory
   const executeLaunch = async ({
     name,
     symbol,
@@ -986,6 +1275,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     antiDumpMode,
     feeDestination,
     customRecipient,
+    treasuryShareBps = 0,
   }: {
     name: string;
     symbol: string;
@@ -996,21 +1286,27 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     antiDumpMode: string;
     feeDestination: 'CREATOR' | 'STOCK_TREASURY' | 'CUSTOM';
     customRecipient?: string;
+    treasuryShareBps?: number;
   }): Promise<{ txHash: string; token: TokenPair }> => {
     await ensureSepoliaWallet();
 
     const selectedStock = VERIFIED_B20_STOCKS.find((s) => s.symbol === stockSymbol);
     if (!selectedStock) throw new Error(`Invalid stock selected: ${stockSymbol}`);
     const stockAddress = selectedStock.address[baseSepolia.id];
+    const stockCfg = stockStates[selectedStock.symbol];
+    const marketSchedule = getUsEquityMarketStatus();
 
     let recipient: Address = address!;
+    let treasuryAddr: Address = DEAD_ADDRESS;
     if (feeDestination === 'STOCK_TREASURY') {
-      recipient = DEAD_ADDRESS;
+      recipient = treasuryShareBps > 0 && treasuryShareBps < 10_000 ? address! : DEAD_ADDRESS;
+      treasuryAddr = DEAD_ADDRESS;
     } else if (feeDestination === 'CUSTOM') {
       if (!customRecipient || !isAddress(customRecipient)) {
-        throw new Error('Please enter a valid 0x Ethereum address for the custom fee recipient.');
+        throw new Error('Please enter a valid 0x Ethereum address for the recipient / treasury.');
       }
       recipient = customRecipient as Address;
+      treasuryAddr = customRecipient as Address;
     }
 
     try {
@@ -1018,22 +1314,50 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'CURVE') {
         const maxWalletBps = antiDumpMode === '2%' ? 200 : antiDumpMode === '1%' ? 100 : 0;
-        hash = await writeContractAsync({
-          chainId: baseSepolia.id,
-          address: sepoliaConfig.factory,
-          abi: FACTORY_ABI,
-          functionName: 'createBondingCurve',
-          args: [
-            {
-              name: name.trim(),
-              symbol: symbol.trim().toUpperCase(),
-              b20Stock: stockAddress,
-              feeRecipient: recipient,
-              creatorFeeBps,
-              maxWalletBps,
-            },
-          ],
-        });
+        const curveParams = {
+          name: name.trim(),
+          symbol: symbol.trim().toUpperCase(),
+          b20Stock: stockAddress,
+          feeRecipient: recipient,
+          creatorFeeBps,
+          maxWalletBps,
+        };
+
+        if (treasuryShareBps > 0 && treasuryShareBps < 10_000) {
+          // Test if Factory supports atomic V3 split treasury before opening wallet prompt
+          const canSplit = await publicClient!
+            .simulateContract({
+              account: address!,
+              address: sepoliaConfig.factory,
+              abi: FACTORY_ABI,
+              functionName: 'createBondingCurveWithTreasury',
+              args: [curveParams, treasuryAddr, treasuryShareBps],
+            })
+            .then(() => true)
+            .catch(() => false);
+
+          if (canSplit) {
+            hash = await writeContractAsync({
+              chainId: baseSepolia.id,
+              address: sepoliaConfig.factory,
+              abi: FACTORY_ABI,
+              functionName: 'createBondingCurveWithTreasury',
+              args: [curveParams, treasuryAddr, treasuryShareBps],
+            });
+          } else {
+            throw new Error(
+              'Partial Treasury Split (<100%) requires a V3 Factory deployment. Set Treasury Share to 100% Burn Redirect or 0% on the current V2 Base Sepolia deployment.'
+            );
+          }
+        } else {
+          hash = await writeContractAsync({
+            chainId: baseSepolia.id,
+            address: sepoliaConfig.factory,
+            abi: FACTORY_ABI,
+            functionName: 'createBondingCurve',
+            args: [curveParams],
+          });
+        }
       } else {
         const depositWei = toWeiSafe(initialDeposit);
         if (depositWei === BigInt(0)) {
@@ -1078,7 +1402,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
 
       const receipt = await publicClient!.waitForTransactionReceipt({ hash });
 
-      // Extract deployed token & curve directly from receipt logs
       let launchedTokenAddr: Address = zeroAddress;
       let launchedCurveAddr: Address = zeroAddress;
       for (const log of receipt.logs) {
@@ -1111,22 +1434,39 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         pairedStockSymbol: stockSymbol,
         isGraduated: mode === 'INSTANT',
         ratePerStock: mode === 'INSTANT' ? 1_000_000_000 / Math.max(1e-9, initialDeposit) : 35_766_667,
-        stockPriceUsd: selectedStock.referencePriceUsd,
+        stockPriceUsd: stockCfg?.spotUsd || selectedStock.referencePriceUsd,
+        stockMultiplier: stockCfg?.multiplier || 1,
+        equitySpotUsd: stockCfg?.spotUsd || selectedStock.referencePriceUsd,
+        equityTotalReturnUsd: stockCfg?.totalReturnUsd || selectedStock.referencePriceUsd,
+        isMarketOpen: stockCfg?.isMarketOpen ?? marketSchedule.isOpen,
+        marketStatusNote: stockCfg?.marketStatusNote || marketSchedule.label,
         b20Reserve: mode === 'INSTANT' ? initialDeposit : 0,
         tokenReserve: 1_000_000_000,
         creatorFeeBps,
         mode: mode === 'INSTANT' ? 'INSTANT' : 'CURVE',
         sharesAccumulated: mode === 'INSTANT' ? initialDeposit : 0,
-        targetShares: 50,
+        initialVirtualShares: stockCfg?.initialVirtualShares || selectedStock.defaultInitialVirtualShares,
+        targetShares: stockCfg?.targetShares || selectedStock.defaultTargetShares,
+        graduationTargetUsd:
+          (stockCfg?.targetShares || selectedStock.defaultTargetShares) *
+          (stockCfg?.spotUsd || selectedStock.referencePriceUsd),
         maxWalletBps: antiDumpMode === '2%' ? 200 : antiDumpMode === '1%' ? 100 : 0,
         creatorAddress: address,
         feeRecipient: recipient,
         tokenManager: address,
         isManagerRenounced: false,
-        isTreasuryRedirected: recipient.toLowerCase() === DEAD_ADDRESS.toLowerCase(),
+        isTreasuryRedirected:
+          recipient.toLowerCase() === DEAD_ADDRESS.toLowerCase() || treasuryShareBps > 0,
         claimableRawFees: 0,
         totalCollectedRawFees: 0,
         treasuryBurnedShares: 0,
+        treasuryAddress: treasuryShareBps > 0 ? treasuryAddr : zeroAddress,
+        treasuryShareBps,
+        treasuryFeesRaw: 0,
+        treasuryPendingRaw: 0,
+        treasuryPurchasedRaw: 0,
+        treasuryPurchasedShares: 0,
+        treasuryPurchaseCount: 0,
         volumeB20: 0,
         pricePoints: [],
       };
@@ -1147,7 +1487,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     return found;
   };
 
-  // 6. Claim Fees via BulldotFeeVault
   const executeClaimFees = async (tokenIdentifier: string): Promise<string> => {
     await ensureSepoliaWallet();
     const token = resolveToken(tokenIdentifier);
@@ -1169,7 +1508,87 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
 
   const executeBurnFeesToTreasury = executeClaimFees;
 
-  // 7. Redirect Fee Recipient via BulldotFeeVault
+  const executeSettleTreasury = async (tokenIdentifier: string): Promise<string> => {
+    await ensureSepoliaWallet();
+    const token = resolveToken(tokenIdentifier);
+    try {
+      const canSettleV3 = await publicClient!
+        .simulateContract({
+          account: address!,
+          address: sepoliaConfig.feeVault,
+          abi: FEE_VAULT_ABI,
+          functionName: 'settleTreasuryAllocation',
+          args: [token.tokenAddress, token.pairedStockAddress],
+        })
+        .then(() => true)
+        .catch(() => false);
+
+      const hash = canSettleV3
+        ? await writeContractAsync({
+            chainId: baseSepolia.id,
+            address: sepoliaConfig.feeVault,
+            abi: FEE_VAULT_ABI,
+            functionName: 'settleTreasuryAllocation',
+            args: [token.tokenAddress, token.pairedStockAddress],
+          })
+        : await writeContractAsync({
+            chainId: baseSepolia.id,
+            address: sepoliaConfig.feeVault,
+            abi: FEE_VAULT_ABI,
+            functionName: 'claimFees',
+            args: [token.tokenAddress, token.pairedStockAddress],
+          });
+
+      await publicClient!.waitForTransactionReceipt({ hash });
+      await refreshProtocolState();
+      return hash;
+    } catch (err) {
+      throw new Error(formatWalletError(err));
+    }
+  };
+
+  const executeContributeToTreasury = async (
+    tokenIdentifier: string,
+    rawAmount: string
+  ): Promise<string> => {
+    await ensureSepoliaWallet();
+    const token = resolveToken(tokenIdentifier);
+    const amountWei = toWeiSafe(rawAmount);
+    if (amountWei === BigInt(0)) throw new Error('Enter a valid non-zero contribution amount.');
+
+    try {
+      const currentAllowance = await publicClient!.readContract({
+        address: token.pairedStockAddress,
+        abi: ERC20_ABI,
+        functionName: 'allowance',
+        args: [address!, sepoliaConfig.feeVault],
+      });
+      if (currentAllowance < amountWei) {
+        const approveHash = await writeContractAsync({
+          chainId: baseSepolia.id,
+          address: token.pairedStockAddress,
+          abi: ERC20_ABI,
+          functionName: 'approve',
+          args: [sepoliaConfig.feeVault, amountWei],
+        });
+        await publicClient!.waitForTransactionReceipt({ hash: approveHash });
+      }
+
+      const hash = await writeContractAsync({
+        chainId: baseSepolia.id,
+        address: sepoliaConfig.feeVault,
+        abi: FEE_VAULT_ABI,
+        functionName: 'contributeToStockTreasury',
+        args: [token.tokenAddress, token.pairedStockAddress, amountWei],
+      });
+      await publicClient!.waitForTransactionReceipt({ hash });
+      await refreshProtocolState();
+      return hash;
+    } catch (err) {
+      throw new Error(formatWalletError(err));
+    }
+  };
+
   const executeRedirectFees = async (tokenIdentifier: string, newRecipient: string): Promise<string> => {
     await ensureSepoliaWallet();
     if (!isAddress(newRecipient)) {
@@ -1192,7 +1611,6 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // 8. Renounce Manager Rights Permanently via BulldotFeeVault
   const executeRenounceManagement = async (tokenIdentifier: string): Promise<string> => {
     await ensureSepoliaWallet();
     const token = resolveToken(tokenIdentifier);
@@ -1224,6 +1642,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         ethBalance,
         ethStockPoolReady,
         stockBalances,
+        stockStates,
         tokenBalances,
         communityTokens,
         refreshProtocolState,
@@ -1234,6 +1653,8 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         executeLaunch,
         executeClaimFees,
         executeBurnFeesToTreasury,
+        executeSettleTreasury,
+        executeContributeToTreasury,
         executeRedirectFees,
         executeRenounceManagement,
         isFaucetOpen,

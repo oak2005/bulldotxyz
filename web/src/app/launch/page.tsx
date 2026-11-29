@@ -21,10 +21,11 @@ import {
   Pause,
   RefreshCw,
   ArrowRight,
+  Building2,
 } from 'lucide-react';
 import { useAccount, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
-import { useProtocol, TokenPair } from '../../context/ProtocolContext';
+import { useProtocol, TokenPair, formatWalletError } from '../../context/ProtocolContext';
 
 export default function LaunchPage() {
   const { isConnected } = useAccount();
@@ -35,6 +36,7 @@ export default function LaunchPage() {
     isSepolia,
     isMainnetPaused,
     stockBalances,
+    stockStates,
     executeLaunch,
     setIsFaucetOpen,
   } = useProtocol();
@@ -47,6 +49,7 @@ export default function LaunchPage() {
   const [tokenSymbol, setTokenSymbol] = useState('');
   const [creatorFee, setCreatorFee] = useState(1.0);
   const [feeDestination, setFeeDestination] = useState<'CREATOR' | 'STOCK_TREASURY' | 'CUSTOM'>('CREATOR');
+  const [treasurySharePct, setTreasurySharePct] = useState<number>(100);
   const [customRecipient, setCustomRecipient] = useState('');
   const [initialDeposit, setInitialDeposit] = useState('5');
   const [antiDumpMode, setAntiDumpMode] = useState<'2%' | '1%' | 'OFF'>('2%');
@@ -54,6 +57,19 @@ export default function LaunchPage() {
   const [deployedTx, setDeployedTx] = useState<string | null>(null);
   const [deployedToken, setDeployedToken] = useState<TokenPair | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const selectedState = stockStates[selectedStock.symbol] || {
+    initialVirtualShares: selectedStock.defaultInitialVirtualShares,
+    targetShares: selectedStock.defaultTargetShares,
+    multiplier: 1,
+    spotUsd: selectedStock.referencePriceUsd,
+    totalReturnUsd: selectedStock.referencePriceUsd,
+    isMarketOpen: true,
+    marketStatusNote: 'US Equity Session',
+  };
+
+  const virtualThresholdUsd = selectedState.initialVirtualShares * selectedState.spotUsd;
+  const graduationTargetUsd = selectedState.targetShares * selectedState.spotUsd;
 
   const userStockBalance = stockBalances[selectedStock.symbol] || 0;
   const parsedDeposit = parseFloat(initialDeposit) || 0;
@@ -67,6 +83,11 @@ export default function LaunchPage() {
     setErrorMessage(null);
 
     try {
+      const treasuryBps =
+        feeDestination === 'STOCK_TREASURY' || (feeDestination === 'CUSTOM' && treasurySharePct > 0)
+          ? Math.round(treasurySharePct * 100)
+          : 0;
+
       const result = await executeLaunch({
         name: tokenName,
         symbol: tokenSymbol,
@@ -77,13 +98,14 @@ export default function LaunchPage() {
         antiDumpMode,
         feeDestination,
         customRecipient: feeDestination === 'CUSTOM' ? customRecipient : undefined,
+        treasuryShareBps: treasuryBps,
       });
 
       setDeployedTx(result.txHash);
       setDeployedToken(result.token);
     } catch (err: any) {
       console.error('Launch failed:', err);
-      setErrorMessage(err?.message || 'Transaction was rejected or failed.');
+      setErrorMessage(formatWalletError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -99,7 +121,7 @@ export default function LaunchPage() {
           Launch an Equity-Paired Token
         </h1>
         <p className="text-sm text-muted">
-          Deploy via BulldotFactory directly onto Base Sepolia with immutable supply and Uniswap v4 permanence.
+          Deploy via BulldotFactory directly onto Base Sepolia with immutable supply, stock-scaled curve thresholds, and permanent Uniswap v4 liquidity lock.
         </p>
       </Reveal>
 
@@ -154,8 +176,8 @@ export default function LaunchPage() {
               <span>Trade ${deployedToken.symbol} Now</span>
               <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
             </TactileLink>
-            <TactileLink href="/explore" variant="secondary" className="px-4 py-2 text-xs">
-              Explore Pools
+            <TactileLink href={`/token/${deployedToken.tokenAddress}`} variant="secondary" className="px-4 py-2 text-xs">
+              View Token Page
             </TactileLink>
           </div>
         </SpotlightCard>
@@ -191,7 +213,8 @@ export default function LaunchPage() {
                 <span>Fair Launch Curve</span>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Zero upfront capital required. Community trades on an autonomous AMM curve until 50 canonical shares accumulate, then graduates to Uniswap v4.
+                Zero upfront capital required. Graduates irreversibly into Uniswap v4 PoolManager at{' '}
+                <strong>{selectedState.targetShares} {selectedStock.symbol} shares</strong> (~${graduationTargetUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })} USD).
               </p>
             </motion.button>
 
@@ -211,20 +234,22 @@ export default function LaunchPage() {
                 <span>Instant Uniswap v4</span>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Seed initial stock liquidity directly into Uniswap v4 PoolManager. 100% of LP positions mint permanently to 0x...dEaD.
+                Seed initial stock liquidity directly into Uniswap v4 PoolManager. 100% of LP positions lock permanently with zero withdraw/claim paths.
               </p>
             </motion.button>
           </div>
         </div>
 
-        {/* Step 2: Pairing Equity */}
-        <div className="space-y-2.5">
+        {/* Step 2: Pairing Equity + Scaled Per-Stock Threshold Readout */}
+        <div className="space-y-3">
           <label className="text-[11px] uppercase tracking-micro font-medium text-muted block">
             02 / Paired Coinbase B20 Equity
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {VERIFIED_B20_STOCKS.map((stock) => {
               const selected = selectedStock.symbol === stock.symbol;
+              const st = stockStates[stock.symbol];
+              const targetUsd = (st?.targetShares || stock.defaultTargetShares) * (st?.spotUsd || stock.referencePriceUsd);
               return (
                 <motion.button
                   key={stock.symbol}
@@ -247,12 +272,36 @@ export default function LaunchPage() {
                   </div>
                   <div>
                     <div className="font-semibold text-white text-xs">{stock.symbol}</div>
-                    <div className="text-[10px] text-muted truncate">{stock.name}</div>
+                    <div className="text-[10px] text-muted truncate">${stock.referencePriceUsd}/sh</div>
+                    <div className="text-[10px] font-mono text-[#00E599] mt-0.5">
+                      Grad ≈ ${(targetUsd / 1000).toFixed(1)}k
+                    </div>
                   </div>
                 </motion.button>
               );
             })}
           </div>
+
+          {mode === 'CURVE' && (
+            <div className="p-3.5 rounded-xl bg-[#080B10] border border-white/[0.07] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+              <div>
+                <span className="text-[10px] uppercase tracking-micro text-muted block">
+                  Initial Virtual Equity Anchor ({selectedStock.symbol})
+                </span>
+                <span className="text-white font-semibold tabular-nums">
+                  {selectedState.initialVirtualShares.toFixed(1)} shares (≈ ${virtualThresholdUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })} USD)
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase tracking-micro text-muted block">
+                  Graduation Threshold (Per-Stock Scaled)
+                </span>
+                <span className="text-[#00E599] font-semibold tabular-nums">
+                  {selectedState.targetShares.toFixed(1)} shares (≈ ${graduationTargetUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })} USD)
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Step 3: Metadata */}
@@ -325,18 +374,22 @@ export default function LaunchPage() {
           </div>
         )}
 
-        {/* Step 4: Anti-Sniper Cap */}
+        {/* Step 4: Curve Speed Bump (Honest Description) */}
         {mode === 'CURVE' && (
           <div className="p-4 bg-[#080B10] border border-white/[0.07] rounded-xl space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center space-x-2">
                 <ShieldCheck className="w-4 h-4 text-[#00E599]" strokeWidth={1.6} />
-                <span className="text-xs font-semibold text-white">Anti-Sniper Max Wallet Limit</span>
+                <span className="text-xs font-semibold text-white">Curve-Phase Max-Wallet Speed Bump</span>
               </div>
               <span className="text-[10px] font-mono uppercase tracking-micro text-muted">
-                Active Until v4 Graduation
+                Expires at Uniswap v4 Graduation
               </span>
             </div>
+
+            <p className="text-[11px] text-muted leading-relaxed">
+              Caps per-address holdings during bonding curve trading to add friction against single-wallet accumulation. Because it enforces per-address balance checks without identity KYC, multi-wallet buyers can split orders.
+            </p>
 
             <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
               {(['2%', '1%', 'OFF'] as const).map((cap) => {
@@ -352,7 +405,7 @@ export default function LaunchPage() {
                         : 'border-white/[0.08] bg-[#0E141C] text-muted hover:text-white'
                     }`}
                   >
-                    {cap === '2%' ? '2% Max (Rec.)' : cap === '1%' ? '1% Strict' : 'Unlimited'}
+                    {cap === '2%' ? '2% Cap (Rec.)' : cap === '1%' ? '1% Strict' : 'Unlimited'}
                   </button>
                 );
               })}
@@ -360,13 +413,13 @@ export default function LaunchPage() {
           </div>
         )}
 
-        {/* Step 5: Creator Fees & Treasury Routing */}
+        {/* Step 5: Creator Fees & Community Stock Treasury Split */}
         <div className="space-y-3">
           <div className="flex justify-between items-center">
             <label className="text-[11px] uppercase tracking-micro font-medium text-muted">
-              04 / Creator Fee ({creatorFee.toFixed(1)}%)
+              04 / Creator Fee ({creatorFee.toFixed(1)}%) &amp; Community Stock Treasury
             </label>
-            <span className="font-mono text-[11px] text-muted">Cap: 2.5% Max</span>
+            <span className="font-mono text-[11px] text-muted">Creator Cap: 2.5% Max</span>
           </div>
 
           <input
@@ -381,9 +434,9 @@ export default function LaunchPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             {[
-              { key: 'CREATOR' as const, label: 'Connected Wallet' },
-              { key: 'STOCK_TREASURY' as const, label: 'Stock Treasury Burn' },
-              { key: 'CUSTOM' as const, label: 'Custom DAO / Vault' },
+              { key: 'CREATOR' as const, label: 'Creator Wallet (0% Treasury)' },
+              { key: 'STOCK_TREASURY' as const, label: 'Community Stock Treasury' },
+              { key: 'CUSTOM' as const, label: 'Custom DAO Treasury' },
             ].map((dest) => {
               const active = feeDestination === dest.key;
               return (
@@ -403,14 +456,45 @@ export default function LaunchPage() {
             })}
           </div>
 
-          {feeDestination === 'CUSTOM' && (
-            <input
-              type="text"
-              value={customRecipient}
-              onChange={(e) => setCustomRecipient(e.target.value)}
-              placeholder="0x... Custom Recipient Address"
-              className="w-full bg-[#080B10] border border-white/[0.08] rounded-xl px-4 py-2.5 font-mono text-xs text-white focus:outline-none focus:border-[#0052FF]"
-            />
+          {feeDestination !== 'CREATOR' && (
+            <div className="p-3.5 bg-[#080B10] border border-[#00E599]/25 rounded-xl space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[#00E599] flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  Disclosed Stock Treasury Share: {treasurySharePct}% of Creator Fees
+                </span>
+                <span className="font-mono text-[11px] text-muted">
+                  ({((creatorFee * treasurySharePct) / 100).toFixed(2)}% of trade volume)
+                </span>
+              </div>
+
+              <div className="flex gap-2">
+                {[25, 50, 75, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setTreasurySharePct(pct)}
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[11px] border ${
+                      treasurySharePct === pct
+                        ? 'bg-[#00E599]/15 border-[#00E599]/60 text-[#00E599]'
+                        : 'bg-[#0E141C] border-white/[0.08] text-muted hover:text-white'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+
+              {feeDestination === 'CUSTOM' && (
+                <input
+                  type="text"
+                  value={customRecipient}
+                  onChange={(e) => setCustomRecipient(e.target.value)}
+                  placeholder="0x... Custom Treasury / DAO Address"
+                  className="w-full bg-[#0E141C] border border-white/[0.08] rounded-xl px-3 py-2 font-mono text-xs text-white focus:outline-none focus:border-[#0052FF]"
+                />
+              )}
+            </div>
           )}
         </div>
 

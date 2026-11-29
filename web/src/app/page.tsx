@@ -9,6 +9,7 @@ import { CONTRACT_CONFIGS } from '../config/contracts';
 import { PriceChart } from '../components/PriceChart';
 import { LiquidityViewer } from '../components/LiquidityViewer';
 import { OnboardingGuide } from '../components/OnboardingGuide';
+import { PricesAndExposurePanel } from '../components/PricesAndExposurePanel';
 import {
   BaseNetworkMark,
   UniswapMark,
@@ -115,7 +116,7 @@ function SwapContent() {
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const mockMultiplier = 1.0;
+  const liveMultiplier = activeToken?.stockMultiplier || 1.0;
   const parsedFrom = parseFloat(fromAmount) || 0;
   const effectiveSlippage = customSlippage ? parseFloat(customSlippage) || 1.0 : parseFloat(slippage);
   const isEthPoolSeeded = Boolean(ethStockPoolReady[activeStock.symbol]);
@@ -188,8 +189,11 @@ function SwapContent() {
   const numericPriceImpact = parseFloat(priceImpact);
 
   const creatorFeePercent = (activeToken?.creatorFeeBps || 100) / 100;
-  const poolFeePercent = activeToken?.isGraduated || useEthRoute ? 0.3 : 0.0;
-  const estimatedFeeB20 = onChainQuote ? onChainQuote.fee.toFixed(6) : '0.0000';
+  const quoteCreatorFee = onChainQuote?.creatorFee || 0;
+  const quotePoolFee = onChainQuote?.poolFee || 0;
+  const quoteEthHopFee = onChainQuote?.ethHopFee || 0;
+  const quoteProtocolFee = onChainQuote?.protocolFee || 0;
+  const estimatedFeeB20 = (onChainQuote?.fee || 0).toFixed(6);
 
   const exceedsMaxWallet = Boolean(
     !isTokenToStock &&
@@ -439,7 +443,7 @@ function SwapContent() {
               tokenSymbol={activeToken.symbol}
               stockSymbol={activeStock.symbol}
               stockPriceUsd={activeToken.stockPriceUsd}
-              multiplier={mockMultiplier}
+              multiplier={liveMultiplier}
               ratePerStock={activeToken.ratePerStock}
               volumeB20={activeToken.volumeB20}
               pricePoints={activeToken.pricePoints}
@@ -475,6 +479,8 @@ function SwapContent() {
                 })}
               </div>
             </div>
+
+            <PricesAndExposurePanel token={activeToken} />
           </div>
 
           {/* Right Column: Swap & Pool Terminal */}
@@ -823,12 +829,32 @@ function SwapContent() {
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap justify-between gap-1 text-muted">
-                    <span>Protocol &amp; Creator Fee</span>
-                    <span className="font-mono text-ink text-[11px] tabular-nums text-right">
-                      {creatorFeePercent}% Creator{activeToken?.isGraduated || useEthRoute ? ` + ${poolFeePercent}% v4 LP` : ''}
-                      {isSepolia && ' + 0.10% Treasury'} (~{estimatedFeeB20} {activeStock.symbol})
-                    </span>
+                  {/* Single Itemized Pre-Trade Fee Quote */}
+                  <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                    <div className="flex justify-between items-center text-[11px] font-semibold text-white">
+                      <span>Pre-Trade Fee Quote Breakdown</span>
+                      <span className="font-mono text-[#00E599] tabular-nums">
+                        Total: {estimatedFeeB20} {activeStock.symbol} (${(parseFloat(estimatedFeeB20) * stockUsd).toFixed(4)})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] font-mono text-muted tabular-nums">
+                      <div className="flex justify-between">
+                        <span>Creator ({activeToken.isGraduated ? '0%' : `${creatorFeePercent}%`}):</span>
+                        <span className="text-ink">{quoteCreatorFee.toFixed(6)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Pool v4 LP ({activeToken.isGraduated ? '0.30%' : '0%'}):</span>
+                        <span className="text-ink">{quotePoolFee.toFixed(6)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>ETH Hop ({useEthRoute ? 'v4' : 'Off'}):</span>
+                        <span className="text-ink">{useEthRoute ? quoteEthHopFee.toFixed(6) : '0.000000'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Protocol ({isSepolia && !activeToken.isGraduated ? '0.10%' : '0%'}):</span>
+                        <span className="text-ink">{quoteProtocolFee.toFixed(6)}</span>
+                      </div>
+                    </div>
                   </div>
 
                   {isSepolia && (
@@ -952,7 +978,7 @@ function SwapContent() {
                 tokenSymbol={activeToken.symbol}
                 stockSymbol={activeStock.symbol}
                 stockPriceUsd={activeToken.stockPriceUsd}
-                multiplier={mockMultiplier}
+                multiplier={liveMultiplier}
                 isGraduated={activeToken.isGraduated}
                 b20Reserve={activeToken.b20Reserve}
                 tokenReserve={activeToken.tokenReserve}
@@ -960,6 +986,7 @@ function SwapContent() {
                 targetShares={activeToken.targetShares}
                 tokenAddress={activeToken.tokenAddress}
                 curveAddress={activeToken.curveAddress}
+                poolManagerAddress={sepoliaConfig.poolManager}
               />
             )}
           </div>
@@ -985,7 +1012,7 @@ function SwapContent() {
               From Native ETH to Equity-Backed Liquidity in One Transaction
             </h2>
             <p className="text-xs sm:text-sm text-muted max-w-2xl leading-relaxed">
-              Every trade passes cleanly through <span className="font-mono text-ink">BulldotRouter</span>: Native ETH enters Uniswap v4&apos;s <span className="font-mono text-ink">PoolManager</span>, converts to the paired B20 stock, and settles into an autonomous <span className="font-mono text-ink">BulldotBondingCurve</span>. At 50 canonical shares, liquidity graduates irreversibly to Uniswap v4.
+              Every trade passes cleanly through <span className="font-mono text-ink">BulldotRouter</span>: Native ETH enters Uniswap v4&apos;s <span className="font-mono text-ink">PoolManager</span>, converts to the paired B20 stock, and settles into an autonomous <span className="font-mono text-ink">BulldotBondingCurve</span>. Once its stock-scaled share threshold accumulates, liquidity graduates permanently to Uniswap v4.
             </p>
           </div>
 
@@ -1025,7 +1052,7 @@ function SwapContent() {
                 <ArrowRight className="w-3.5 h-3.5 text-[#00E599] group-hover:translate-x-0.5 transition-transform" strokeWidth={1.75} />
               </div>
               <p className="text-[11px] text-muted mt-1">
-                Claim fees or redirect yields to stock burns.
+                Claim fees or inspect public Stock Treasuries.
               </p>
             </Link>
           </div>
@@ -1047,15 +1074,15 @@ function SwapContent() {
             <ul className="space-y-2 text-xs text-muted">
               <li className="flex items-start space-x-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00E599] mt-1.5 shrink-0" />
-                <span>Split-invariant B20 graduation normalized in canonical shares.</span>
+                <span>Canonical-share curve accounting handles forward/reverse stock splits and dividend multiplier growth without exhausting reserves.</span>
               </li>
               <li className="flex items-start space-x-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0052FF] mt-1.5 shrink-0" />
-                <span>Router holds zero custody; excess capital auto-refunds.</span>
+                <span>Router holds zero custody; excess graduation capital auto-refunds in the same tx.</span>
               </li>
               <li className="flex items-start space-x-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00E599] mt-1.5 shrink-0" />
-                <span>100% of LP minted permanently to <span className="font-mono text-ink">0x...dEaD</span>.</span>
+                <span>Locked Uniswap v4 LP position has no withdraw or collect path; 0.30% LP swap fees stay in PoolManager permanently.</span>
               </li>
             </ul>
           </div>

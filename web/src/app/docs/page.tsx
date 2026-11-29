@@ -49,11 +49,11 @@ export default function DocsPage() {
   ];
 
   const deployedRows = [
-    { label: 'BulldotFactory (V2)', role: 'Token & Curve Launch Gateway', address: sepolia.factory },
-    { label: 'BulldotRouter (V2)', role: 'Atomic ETH <-> Stock <-> Token Router', address: sepolia.router },
-    { label: 'BulldotFeeVault (V2)', role: 'Non-Custodial Creator Reward Vault', address: sepolia.feeVault },
-    { label: 'BulldotCurveDeployer (V2)', role: 'Bonding Curve Deployment Helper', address: sepolia.curveDeployer },
-    { label: 'B20 Registry (Mock)', role: 'Verified B20 Equity Allowlist Oracle', address: sepolia.b20Registry },
+    { label: 'BulldotFactory (V3)', role: 'Token, Per-Stock Config & Treasury Gateway', address: sepolia.factory },
+    { label: 'BulldotRouter (V3)', role: 'Atomic ETH <-> Stock <-> Token Router & Quoter', address: sepolia.router },
+    { label: 'BulldotFeeVault (V3)', role: 'Creator Vault & Community Stock Treasury', address: sepolia.feeVault },
+    { label: 'BulldotCurveDeployer (V3)', role: 'Canonical-Share Bonding Curve Deployer', address: sepolia.curveDeployer },
+    { label: 'B20 Registry (Mock V3)', role: 'Verified B20 Allowlist & Chainlink Feed Registry', address: sepolia.b20Registry },
     { label: 'Uniswap v4 PoolManager', role: 'Canonical Base Sepolia v4 Singleton', address: sepolia.poolManager },
     { label: 'Testnet Treasury (<=0.1%)', role: 'Base Sepolia Protocol Fee Recipient', address: TESTNET_TREASURY_ADDRESS },
   ];
@@ -146,20 +146,20 @@ export default function DocsPage() {
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-2">
                     <div className="flex items-center space-x-2 text-ink font-semibold text-xs">
                       <Lock className="w-4 h-4 text-[#00E599]" strokeWidth={1.6} />
-                      <span>Locked Liquidity From Block Zero</span>
+                      <span>Locked LP &amp; Fee Ownership</span>
                     </div>
                     <p className="text-xs text-muted leading-relaxed">
-                      Whether launched via an Instant pool or graduated from a bonding curve, 100% of Uniswap v4 LP liquidity locks permanently inside PoolManager with no withdrawal path.
+                      Uniswap v4 LP positions are owned by immutable curve/factory lock contracts with zero withdraw or collect methods. Post-graduation <strong>0.30% LP swap fees</strong> remain permanently locked inside PoolManager—neither creators nor protocol admins claim them.
                     </p>
                   </div>
 
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-2">
                     <div className="flex items-center space-x-2 text-ink font-semibold text-xs">
                       <Building2 className="w-4 h-4 text-[#7CA8FF]" strokeWidth={1.6} />
-                      <span>Aligned With Public Equities</span>
+                      <span>Community Stock Treasury Split</span>
                     </div>
                     <p className="text-xs text-muted leading-relaxed">
-                      Every buy adds equity demand into the paired stock reserve, and creators can redirect swap fees straight into permanent equity burns on-chain.
+                      Every buy routes demand into the paired B20 stock, and creators can disclose a 0–100% creator fee allocation directly into a public Stock Treasury ledger.
                     </p>
                   </div>
                 </div>
@@ -225,12 +225,12 @@ export default function DocsPage() {
                       <span>Fair Launch Bonding Curve</span>
                     </div>
                     <p className="text-xs text-muted leading-relaxed">
-                      Launch with zero upfront capital. Community buyers fund liquidity along an automatic curve until 50 underlying shares accumulate, then the pool graduates seamlessly into permanent Uniswap v4 liquidity.
+                      Launch with zero upfront capital. Curves normalize deposits in canonical shares up to each stock&apos;s USD-scaled threshold, then graduate permanently into Uniswap v4 liquidity.
                     </p>
                     <ul className="space-y-1.5 text-[11px] text-ink/85 font-mono pt-1">
                       <li>• 0 upfront B20 required</li>
-                      <li>• Optional anti-sniper wallet cap (1% or 2%)</li>
-                      <li>• Cap lifts automatically after graduation</li>
+                      <li>• Optional per-address wallet speed bump (1% or 2%)</li>
+                      <li>• Speed bump expires cleanly at v4 graduation</li>
                     </ul>
                   </div>
 
@@ -244,7 +244,7 @@ export default function DocsPage() {
                     </p>
                     <ul className="space-y-1.5 text-[11px] text-ink/85 font-mono pt-1">
                       <li>• Immediate Uniswap v4 price discovery</li>
-                      <li>• 100% full-range LP permanently locked</li>
+                      <li>• 100% full-range LP locked inside PoolManager</li>
                       <li>• No max-wallet cap restriction</li>
                     </ul>
                   </div>
@@ -309,7 +309,7 @@ export default function DocsPage() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#141C27]/70 border border-white/[0.07] text-xs text-muted leading-relaxed">
-                  <strong className="text-ink">Slippage &amp; Refund Protection:</strong> If a trade would deliver less than your minimum output or pushes a bonding curve past its 50-share graduation target, excess funds are refunded automatically inside the same transaction.
+                  <strong className="text-ink">Slippage, Fee Quotes &amp; Refunds:</strong> Before every trade, <span className="font-mono text-ink">BulldotRouter</span> quotes itemized Creator, Pool, ETH-Hop, and Protocol fees. Excess B20 or ETH pushing a bonding curve past its per-stock share graduation threshold refunds in the same call.
                 </div>
               </SpotlightCard>
             </Reveal>
@@ -319,38 +319,38 @@ export default function DocsPage() {
             <Reveal>
               <SpotlightCard className="p-6 sm:p-8 space-y-5">
                 <span className="font-mono text-[10px] uppercase tracking-micro text-[#7CA8FF]">
-                  04 / Fees &amp; Protections
+                  04 / Fees, Policies &amp; Risks
                 </span>
                 <h2 className="font-display text-2xl font-semibold text-white tracking-tight">
-                  Built for Stock Splits, Transparent Fees &amp; Autonomy
+                  Split-Resilient Math, Compliance Policies &amp; Disclosures
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
-                    <div className="text-white font-semibold">Split-Safe Equity Math</div>
+                    <div className="text-white font-semibold">Splits &amp; Dividend Multipliers</div>
                     <p className="text-muted leading-relaxed">
-                      If a company conducts a stock split, B20 multipliers adjust the token-per-share ratio on-chain. Curves measure progress in normalized shares so splits never trap funds or distort graduation.
+                      Stock splits and dividend adjustments update the B20 <span className="font-mono text-ink">tokensToShares()</span> multiplier. Bonding curves track normalized canonical shares so splits never exhaust curve reserves or brick sell solvency, while spot prices converge via arbitrage.
                     </p>
                   </div>
 
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
-                    <div className="text-white font-semibold">Non-Custodial Creator Vault (0–2.5%)</div>
+                    <div className="text-white font-semibold">B20 Policy &amp; US-Person Rules</div>
                     <p className="text-muted leading-relaxed">
-                      Creator swap fees accumulate exclusively for the token&apos;s designated recipient. Protocol owners have zero ability to freeze, skim, or claim creator fees.
+                      Coinbase B20 tokenized stocks enforce on-chain <span className="font-mono text-ink">isAuthorized()</span> transfer policies and US-person / jurisdictional restrictions. Blocked addresses revert with <span className="font-mono text-ink">AddressBlocked</span>, while blocked fee recipients safely buffer yields in <span className="font-mono text-ink">BulldotFeeVault</span>.
                     </p>
                   </div>
 
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
-                    <div className="text-white font-semibold">Stock Treasury Burn Option</div>
+                    <div className="text-white font-semibold">Max-Wallet Curve Speed Bump</div>
                     <p className="text-muted leading-relaxed">
-                      Creators can route fees permanently to <span className="font-mono text-ink">0x...dEaD</span> and renounce manager rights from the Creator Hub, making equity buyback burns permissionless for everyone.
+                      During active bonding curves, optional 1–2% max-wallet limits add friction against single-address sniping. It is not Sybil-resistant—buyers can bypass per-address checks by splitting wallets.
                     </p>
                   </div>
 
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
-                    <div className="text-white font-semibold">Strict Protocol Cap (&le; 0.10%)</div>
+                    <div className="text-white font-semibold">Testnet Mocks vs. Mainnet Pending</div>
                     <p className="text-muted leading-relaxed">
-                      Base Sepolia applies a fixed 0.10% testnet treasury fee. Base Mainnet deploys paused with 0.00% protocol fee until official Coinbase B20 contracts launch on Base.
+                      Base Sepolia currently runs live V2 launchpad contracts against mock B20 stocks, mock Chainlink equity feeds, and shallow ETH seed pools; Base Mainnet remains paused (0.00% fee) pending official B20 rollout &amp; external audit.
                     </p>
                   </div>
                 </div>

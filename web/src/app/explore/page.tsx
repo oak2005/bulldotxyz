@@ -197,7 +197,9 @@ export default function ExplorePage() {
                 {token.mode === 'CURVE' && (
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-xs">
-                      <span className="text-muted">Uniswap v4 Graduation Progress</span>
+                      <span className="text-muted">
+                        Uniswap v4 Target ({token.targetShares} sh ≈ ${token.graduationTargetUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+                      </span>
                       <span className="font-mono font-semibold text-[#00E599]">{progress}%</span>
                     </div>
                     <div className="w-full bg-[#080B10] rounded-full h-2 overflow-hidden border border-white/[0.07]">
@@ -227,6 +229,12 @@ export default function ExplorePage() {
                       <span>BaseScan</span>
                       <ExternalLink className="w-3 h-3" strokeWidth={1.6} />
                     </a>
+                    <Link
+                      href={`/token/${token.tokenAddress}`}
+                      className="text-[#7CA8FF] hover:text-white font-medium"
+                    >
+                      Analytics
+                    </Link>
                     <Link
                       href={`/?pair=${token.tokenAddress}`}
                       className="flex items-center space-x-1 text-[#00E599] hover:text-white font-semibold"
