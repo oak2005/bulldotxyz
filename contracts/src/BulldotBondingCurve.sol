@@ -455,6 +455,19 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         uint256 b20Balance = IB20Stock(b20Stock).balanceOf(address(this));
         uint256 tokenBalance = BulldotToken(token).balanceOf(address(this));
 
+        uint256 rawVirtualB20 = _sharesToTokens(virtualSharesReserve);
+        if (rawVirtualB20 == 0) {
+            rawVirtualB20 = 1;
+        }
+
+        // Match Uniswap v4 pool reserve ratio to the curve's final spot price (rawVirtualB20 / virtualTokenReserve)
+        uint256 b20ForLP = b20Balance;
+        uint256 tokensForLP = BulldotV4Math.mulDiv(b20Balance, virtualTokenReserve, rawVirtualB20);
+        if (tokensForLP > tokenBalance) {
+            tokensForLP = tokenBalance;
+            b20ForLP = BulldotV4Math.mulDiv(tokenBalance, rawVirtualB20, virtualTokenReserve);
+        }
+
         address currency0;
         address currency1;
         uint256 amount0;
@@ -463,13 +476,13 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (token < b20Stock) {
             currency0 = token;
             currency1 = b20Stock;
-            amount0 = tokenBalance;
-            amount1 = b20Balance;
+            amount0 = tokensForLP;
+            amount1 = b20ForLP;
         } else {
             currency0 = b20Stock;
             currency1 = token;
-            amount0 = b20Balance;
-            amount1 = tokenBalance;
+            amount0 = b20ForLP;
+            amount1 = tokensForLP;
         }
 
         PoolKey memory key = PoolKey({
@@ -481,9 +494,9 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         });
 
         bytes32 poolId = PoolId.unwrap(key.toId());
-        uint160 sqrtPriceX96 = calculateSqrtPriceX96(amount0, amount1);
+        uint160 sqrtPriceX96 = (amount0 > 0 && amount1 > 0) ? calculateSqrtPriceX96(amount0, amount1) : 0;
 
-        if (poolManager != address(0)) {
+        if (poolManager != address(0) && amount0 > 0 && amount1 > 0) {
             IPoolManager(poolManager).initialize(key, sqrtPriceX96);
             uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
             _unlockContext = 1;
@@ -500,18 +513,27 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             _unlockContext = 0;
         }
 
-        // Safely forward remaining rounding dust (or unit-test funds when poolManager == 0) to PERMANENT_DEAD;
-        // if B20 policy blocks 0x...dEaD, dust remains stranded inside this non-withdrawable curve contract.
+        // Safely burn unmatched surplus tokens/B20 + settling rounding dust (<0.1%) to PERMANENT_DEAD;
+        // if B20 policy blocks 0x...dEaD, unused funds stay safely stranded inside this non-withdrawable curve contract.
         uint256 remainingTokens = BulldotToken(token).balanceOf(address(this));
+        uint256 tokensBurned = 0;
         if (remainingTokens > 0) {
-            try BulldotToken(token).transfer(PERMANENT_DEAD, remainingTokens) {} catch {}
+            try BulldotToken(token).transfer(PERMANENT_DEAD, remainingTokens) returns (bool ok) {
+                if (ok) tokensBurned = remainingTokens;
+            } catch {}
         }
         uint256 remainingB20 = IB20Stock(b20Stock).balanceOf(address(this));
+        uint256 b20Burned = 0;
         if (remainingB20 > 0) {
-            try IB20Stock(b20Stock).transfer(PERMANENT_DEAD, remainingB20) {} catch {}
+            try IB20Stock(b20Stock).transfer(PERMANENT_DEAD, remainingB20) returns (bool ok) {
+                if (ok) b20Burned = remainingB20;
+            } catch {}
         }
 
-        emit Graduated(token, b20Stock, poolId, b20Balance, tokenBalance, sqrtPriceX96);
+        emit Graduated(token, b20Stock, poolId, b20ForLP, tokensForLP, sqrtPriceX96);
+        if (tokensBurned > 0 || b20Burned > 0) {
+            emit GraduationExcessBurned(token, b20Stock, tokensBurned, b20Burned);
+        }
     }
 
     function unlockCallback(bytes calldata rawData) external override returns (bytes memory) {

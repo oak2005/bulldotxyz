@@ -37,6 +37,13 @@ interface IBulldotBondingCurve {
         uint160 sqrtPriceX96
     );
 
+    event GraduationExcessBurned(
+        address indexed token,
+        address indexed b20Stock,
+        uint256 tokensBurned,
+        uint256 b20Burned
+    );
+
     event CreatorFeeCollected(
         address indexed token,
         address indexed recipient,

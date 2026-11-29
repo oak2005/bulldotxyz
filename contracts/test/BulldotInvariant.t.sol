@@ -275,6 +275,11 @@ contract BulldotInvariantTest is StdInvariant, Test {
         } else {
             assertEq(token.balanceOf(address(curve)), 0, "Graduated curve must hold zero leftover tokens");
             assertEq(stock.balanceOf(address(curve)), 0, "Graduated curve must hold zero leftover B20");
+            assertGe(
+                token.balanceOf(address(poolManager)) + token.balanceOf(DEAD),
+                curve.MIGRATION_TOKENS(),
+                "Post-graduation PoolManager LP + burned excess must remain >= 200M reserve"
+            );
         }
     }
 

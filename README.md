@@ -37,7 +37,7 @@ Most on-chain launchpads pair new tokens exclusively against volatile native ETH
 ## Core Features
 
 - **Dual Launch Modes:**
-  - **Fair Launch Bonding Curve:** Zero upfront capital required. Allocates `800M` curve tokens (`200M` reserved for LP out of a fixed `1B` supply) and automatically migrates to Uniswap v4 once the per-stock canonical-share threshold accumulates.
+  - **Fair Launch Bonding Curve:** Zero upfront capital required. Allocates `800M` curve tokens (`200M` reserved for LP out of a fixed `1B` supply) and automatically performs **price-continuous graduation** to Uniswap v4 once the per-stock canonical-share threshold accumulates, burning any unmatched surplus supply to `0x...dEaD` so initial pool spot matches the curve's final spot price.
   - **Instant Uniswap v4 Pool:** Deploys a fixed-supply `1B` ERC-20 token paired with an initial B20 equity deposit into a `0.30%` pool in Uniswap v4 `PoolManager` with permanent liquidity lock.
 - **Per-Stock Scaled Thresholds:** `BulldotFactory` configures `initialVirtualShares` and `targetShares` per equity ticker scaled to reference share price (e.g., `~40 sh` for `bCOIN` vs `~71 sh` for `bNVDA` toward a comparable ~$10k USD target), enforced against mathematical supply conservation (`TOTAL_CURVE_TOKENS * (init + target) >= VIRTUAL_TOKENS * target`).
 - **Pre-Trade Unified Fee Quotes & Community Stock Treasury:** `BulldotRouter.getDetailedQuote` returns an itemized pre-trade fee breakdown (`creatorFee`, `poolFee`, `ethHopFee`, `protocolFee`, `totalFee`). Creators can allocate a disclosed percentage (`0%–100%`) of creator fees to a **Community Stock Treasury** with public receipt, settlement, and contribution tracking in `BulldotFeeVault`.
