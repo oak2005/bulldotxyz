@@ -70,7 +70,7 @@ contract UpgradeProtocolV2Script is Script {
             uint256(2884615384615384), // 0.00288 bCOIN (~$0.75)
             uint256(5357142857142857), // 0.00535 bNVDA (~$0.75)
             uint256(3260869565217391), // 0.00326 bAAPL (~$0.75)
-            uint256(2272727272727272)  // 0.00227 bTSLA (~$0.75)
+            uint256(2272727272727272) // 0.00227 bTSLA (~$0.75)
         ];
         uint256 ethPerPool = 0.00025 ether; // Total 0.0010 ETH across 4 pools (~$0.75/pool)
 

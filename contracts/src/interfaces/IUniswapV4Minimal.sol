@@ -40,16 +40,10 @@ interface IPoolManager {
 
     function initialize(PoolKey memory key, uint160 sqrtPriceX96) external returns (int24 tick);
     function unlock(bytes calldata data) external returns (bytes memory);
-    function modifyLiquidity(
-        PoolKey memory key,
-        ModifyLiquidityParams memory params,
-        bytes calldata hookData
-    ) external returns (int256 callerDelta, int256 feesAccrued);
-    function swap(
-        PoolKey memory key,
-        SwapParams memory params,
-        bytes calldata hookData
-    ) external returns (int256 delta);
+    function modifyLiquidity(PoolKey memory key, ModifyLiquidityParams memory params, bytes calldata hookData)
+        external
+        returns (int256 callerDelta, int256 feesAccrued);
+    function swap(PoolKey memory key, SwapParams memory params, bytes calldata hookData) external returns (int256 delta);
     function sync(address currency) external;
     function take(address currency, address to, uint256 amount) external;
     function settle() external payable returns (uint256 paid);
@@ -72,5 +66,8 @@ interface IPositionManager {
         bytes hookData;
     }
 
-    function mint(MintParams calldata params) external payable returns (uint256 tokenId, uint128 amount0, uint128 amount1);
+    function mint(MintParams calldata params)
+        external
+        payable
+        returns (uint256 tokenId, uint128 amount0, uint128 amount1);
 }

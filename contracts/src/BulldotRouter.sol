@@ -148,39 +148,38 @@ contract BulldotRouter is IUnlockCallback {
 
     receive() external payable {}
 
+    /**
+     * @notice Configures pool fee tier and tick spacing for an ETH/B20 pair (owner only).
+     */
     function setEthPoolConfig(address b20Stock, uint24 fee, int24 tickSpacing) external onlyOwner {
         if (b20Stock == address(0)) revert ZeroAddress();
         ethPoolConfigs[b20Stock] = EthPoolConfig({fee: fee, tickSpacing: tickSpacing, configured: true});
         emit EthPoolConfigUpdated(b20Stock, fee, tickSpacing);
     }
 
+    /**
+     * @notice Permanently renounces router ownership.
+     */
     function renounceOwnership() external onlyOwner {
         emit OwnershipTransferred(owner, address(0));
         owner = address(0);
     }
 
+    /**
+     * @notice Builds the canonical sorted Uniswap v4 `PoolKey` for the native ETH / `b20Stock` market.
+     */
     function getEthStockPoolKey(address b20Stock) public view returns (PoolKey memory) {
         EthPoolConfig memory cfg = ethPoolConfigs[b20Stock];
         uint24 fee = cfg.configured ? cfg.fee : DEFAULT_POOL_FEE;
         int24 tickSpacing = cfg.configured ? cfg.tickSpacing : DEFAULT_TICK_SPACING;
-        return PoolKey({
-            currency0: address(0),
-            currency1: b20Stock,
-            fee: fee,
-            tickSpacing: tickSpacing,
-            hooks: address(0)
-        });
+        return
+            PoolKey({currency0: address(0), currency1: b20Stock, fee: fee, tickSpacing: tickSpacing, hooks: address(0)});
     }
 
     function _readPoolVirtualReserves(PoolKey memory key)
         internal
         view
-        returns (
-            uint160 sqrtPriceX96,
-            uint128 liquidity,
-            uint256 r0,
-            uint256 r1
-        )
+        returns (uint160 sqrtPriceX96, uint128 liquidity, uint256 r0, uint256 r1)
     {
         PoolId id = key.toId();
         bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(id), POOLS_SLOT));
@@ -202,12 +201,7 @@ contract BulldotRouter is IUnlockCallback {
     function getEthStockReserves(address b20Stock)
         public
         view
-        returns (
-            uint160 sqrtPriceX96,
-            uint128 liquidity,
-            uint256 virtualEth,
-            uint256 virtualStock
-        )
+        returns (uint160 sqrtPriceX96, uint128 liquidity, uint256 virtualEth, uint256 virtualStock)
     {
         return _readPoolVirtualReserves(getEthStockPoolKey(b20Stock));
     }
@@ -218,12 +212,7 @@ contract BulldotRouter is IUnlockCallback {
     function getTokenStockReserves(address token, address b20Stock)
         public
         view
-        returns (
-            uint160 sqrtPriceX96,
-            uint128 liquidity,
-            uint256 virtualToken,
-            uint256 virtualStock
-        )
+        returns (uint160 sqrtPriceX96, uint128 liquidity, uint256 virtualToken, uint256 virtualStock)
     {
         if (token == address(0) || b20Stock == address(0) || poolManager == address(0)) {
             return (0, 0, 0, 0);
@@ -254,12 +243,7 @@ contract BulldotRouter is IUnlockCallback {
         }
     }
 
-    function _quoteTokenLeg(
-        address tokenOrCurve,
-        address stockOverride,
-        uint256 amountIn,
-        bool isTokenToStock
-    )
+    function _quoteTokenLeg(address tokenOrCurve, address stockOverride, uint256 amountIn, bool isTokenToStock)
         internal
         view
         returns (
@@ -283,7 +267,7 @@ contract BulldotRouter is IUnlockCallback {
 
             uint256 totalFee;
             if (!isTokenToStock) {
-                (amountOut, , , totalFee) = curveContract.getAmountOutForBuy(amountIn);
+                (amountOut,,, totalFee) = curveContract.getAmountOutForBuy(amountIn);
                 if (vShares > 0 && vTokens > 0) {
                     uint256 netIn = amountIn > totalFee ? amountIn - totalFee : 0;
                     uint256 netShares = netIn;
@@ -341,15 +325,16 @@ contract BulldotRouter is IUnlockCallback {
     /**
      * @notice Simulates DEX quote for B20 <-> community token.
      */
-    function getQuote(
-        address tokenOrCurve,
-        uint256 amountIn,
-        bool isTokenToStock
-    ) public view returns (uint256 amountOut, uint256 fee, uint256 priceImpactBps) {
+    function getQuote(address tokenOrCurve, uint256 amountIn, bool isTokenToStock)
+        public
+        view
+        returns (uint256 amountOut, uint256 fee, uint256 priceImpactBps)
+    {
         uint256 cFee;
         uint256 pFee;
         uint256 v4Fee;
-        (amountOut, cFee, pFee, v4Fee, priceImpactBps) = _quoteTokenLeg(tokenOrCurve, address(0), amountIn, isTokenToStock);
+        (amountOut, cFee, pFee, v4Fee, priceImpactBps) =
+            _quoteTokenLeg(tokenOrCurve, address(0), amountIn, isTokenToStock);
         fee = cFee + pFee + v4Fee;
     }
 
@@ -366,13 +351,8 @@ contract BulldotRouter is IUnlockCallback {
         if (amountIn == 0 || tokenOrCurve == address(0)) return q;
 
         if (!useEthRoute) {
-            (
-                q.amountOut,
-                q.creatorFeeB20,
-                q.protocolFeeB20,
-                q.poolFeeB20,
-                q.priceImpactBps
-            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, isTokenToStock);
+            (q.amountOut, q.creatorFeeB20, q.protocolFeeB20, q.poolFeeB20, q.priceImpactBps) =
+                _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, isTokenToStock);
             q.totalFeeB20 = q.creatorFeeB20 + q.protocolFeeB20 + q.poolFeeB20;
             return q;
         }
@@ -388,23 +368,13 @@ contract BulldotRouter is IUnlockCallback {
             q.ethHopFeeB20 = (vStock * (amountIn - ethNet)) / (vEth + ethNet);
             uint256 hop1Impact = (ethNet * 10_000) / (vEth + ethNet);
             uint256 hop2Impact;
-            (
-                q.amountOut,
-                q.creatorFeeB20,
-                q.protocolFeeB20,
-                q.poolFeeB20,
-                hop2Impact
-            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, q.intermediateStockOut, false);
+            (q.amountOut, q.creatorFeeB20, q.protocolFeeB20, q.poolFeeB20, hop2Impact) =
+                _quoteTokenLeg(tokenOrCurve, b20Stock, q.intermediateStockOut, false);
             q.priceImpactBps = hop1Impact + hop2Impact;
         } else {
             uint256 hop1Impact;
-            (
-                q.intermediateStockOut,
-                q.creatorFeeB20,
-                q.protocolFeeB20,
-                q.poolFeeB20,
-                hop1Impact
-            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, true);
+            (q.intermediateStockOut, q.creatorFeeB20, q.protocolFeeB20, q.poolFeeB20, hop1Impact) =
+                _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, true);
             if (q.intermediateStockOut > 0) {
                 uint256 stockNet = (q.intermediateStockOut * (1_000_000 - ethKey.fee)) / 1_000_000;
                 q.amountOut = (vEth * stockNet) / (vStock + stockNet);
@@ -419,20 +389,26 @@ contract BulldotRouter is IUnlockCallback {
         q.totalFeeB20 = q.creatorFeeB20 + q.protocolFeeB20 + q.poolFeeB20 + q.ethHopFeeB20;
     }
 
-    function getQuoteEthToTokens(
-        address tokenOrCurve,
-        address b20Stock,
-        uint256 ethAmountIn
-    ) external view returns (uint256 tokensOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps) {
+    /**
+     * @notice Quotes native ETH -> B20 Stock -> Community Token swap output, fees, and impact.
+     */
+    function getQuoteEthToTokens(address tokenOrCurve, address b20Stock, uint256 ethAmountIn)
+        external
+        view
+        returns (uint256 tokensOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps)
+    {
         FeeQuoteBreakdown memory q = getDetailedQuote(tokenOrCurve, b20Stock, ethAmountIn, false, true);
         return (q.amountOut, q.intermediateStockOut, q.totalFeeB20, q.priceImpactBps);
     }
 
-    function getQuoteTokensToEth(
-        address tokenOrCurve,
-        address b20Stock,
-        uint256 tokenAmountIn
-    ) external view returns (uint256 ethOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps) {
+    /**
+     * @notice Quotes Community Token -> B20 Stock -> native ETH swap output, fees, and impact.
+     */
+    function getQuoteTokensToEth(address tokenOrCurve, address b20Stock, uint256 tokenAmountIn)
+        external
+        view
+        returns (uint256 ethOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps)
+    {
         FeeQuoteBreakdown memory q = getDetailedQuote(tokenOrCurve, b20Stock, tokenAmountIn, true, true);
         return (q.amountOut, q.intermediateStockOut, q.totalFeeB20, q.priceImpactBps);
     }
@@ -451,7 +427,7 @@ contract BulldotRouter is IUnlockCallback {
         if (msg.value == 0 || stockAmount == 0) revert ZeroInput();
 
         PoolKey memory key = getEthStockPoolKey(b20Stock);
-        (uint160 sqrtPriceX96, , , ) = getEthStockReserves(b20Stock);
+        (uint160 sqrtPriceX96,,,) = getEthStockReserves(b20Stock);
 
         if (sqrtPriceX96 == 0) {
             sqrtPriceX96 = calculateSqrtPriceX96(msg.value, stockAmount);
@@ -464,25 +440,23 @@ contract BulldotRouter is IUnlockCallback {
 
         liquidityAdded = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, msg.value, stockAmount);
 
-        bytes memory result = IPoolManager(poolManager).unlock(
-            abi.encode(
-                CallbackAction.ADD_LIQUIDITY,
+        bytes memory result = IPoolManager(poolManager)
+            .unlock(
                 abi.encode(
-                    AddLiquidityCallbackData({
-                        key: key,
-                        liquidityDelta: liquidityAdded,
-                        maxEth: msg.value,
-                        maxStock: stockAmount
-                    })
+                    CallbackAction.ADD_LIQUIDITY,
+                    abi.encode(
+                        AddLiquidityCallbackData({
+                            key: key, liquidityDelta: liquidityAdded, maxEth: msg.value, maxStock: stockAmount
+                        })
+                    )
                 )
-            )
-        );
+            );
 
         (uint256 ethUsed, uint256 stockUsed) = abi.decode(result, (uint256, uint256));
 
         uint256 ethLeftover = address(this).balance;
         if (ethLeftover > 0) {
-            (bool okEth, ) = payable(msg.sender).call{value: ethLeftover}("");
+            (bool okEth,) = payable(msg.sender).call{value: ethLeftover}("");
             if (!okEth) revert TransferFailed();
         }
 
@@ -513,31 +487,32 @@ contract BulldotRouter is IUnlockCallback {
 
         // Hop 1: ETH -> B20 Stock via Uniswap v4 PoolManager
         PoolKey memory ethKey = getEthStockPoolKey(b20Stock);
-        (uint160 sqrtPriceX96, , , ) = getEthStockReserves(b20Stock);
+        (uint160 sqrtPriceX96,,,) = getEthStockReserves(b20Stock);
         if (sqrtPriceX96 == 0) revert PoolNotInitialized();
 
-        bytes memory hop1Res = IPoolManager(poolManager).unlock(
-            abi.encode(
-                CallbackAction.SWAP,
+        bytes memory hop1Res = IPoolManager(poolManager)
+            .unlock(
                 abi.encode(
-                    SwapCallbackData({
-                        key: ethKey,
-                        zeroForOne: true,
-                        amountSpecified: -int256(msg.value),
-                        sqrtPriceLimitX96: MIN_SQRT_PRICE + 1,
-                        recipient: address(this),
-                        msgValue: msg.value
-                    })
+                    CallbackAction.SWAP,
+                    abi.encode(
+                        SwapCallbackData({
+                            key: ethKey,
+                            zeroForOne: true,
+                            amountSpecified: -int256(msg.value),
+                            sqrtPriceLimitX96: MIN_SQRT_PRICE + 1,
+                            recipient: address(this),
+                            msgValue: msg.value
+                        })
+                    )
                 )
-            )
-        );
+            );
         (, uint256 b20Received) = abi.decode(hop1Res, (uint256, uint256));
         if (b20Received == 0) revert SlippageExceeded();
 
         // Refund any unused ETH back to caller
         uint256 leftoverEth = address(this).balance;
         if (leftoverEth > 0) {
-            (bool okEth, ) = payable(msg.sender).call{value: leftoverEth}("");
+            (bool okEth,) = payable(msg.sender).call{value: leftoverEth}("");
             if (!okEth) revert TransferFailed();
         }
 
@@ -573,7 +548,7 @@ contract BulldotRouter is IUnlockCallback {
         if (curve != address(0) && IBulldotBondingCurve(curve).b20Stock() != b20Stock) revert InvalidPair();
 
         PoolKey memory ethKey = getEthStockPoolKey(b20Stock);
-        (uint160 sqrtPriceX96, , , ) = getEthStockReserves(b20Stock);
+        (uint160 sqrtPriceX96,,,) = getEthStockReserves(b20Stock);
         if (sqrtPriceX96 == 0) revert PoolNotInitialized();
 
         if (!BulldotToken(token).transferFrom(msg.sender, address(this), tokenAmountIn)) {
@@ -585,21 +560,22 @@ contract BulldotRouter is IUnlockCallback {
         if (b20Intermediate == 0) revert SlippageExceeded();
 
         // Hop 2: B20 Stock -> Native ETH sent directly to recipient
-        bytes memory hop2Res = IPoolManager(poolManager).unlock(
-            abi.encode(
-                CallbackAction.SWAP,
+        bytes memory hop2Res = IPoolManager(poolManager)
+            .unlock(
                 abi.encode(
-                    SwapCallbackData({
-                        key: ethKey,
-                        zeroForOne: false,
-                        amountSpecified: -int256(b20Intermediate),
-                        sqrtPriceLimitX96: MAX_SQRT_PRICE - 1,
-                        recipient: recipient,
-                        msgValue: 0
-                    })
+                    CallbackAction.SWAP,
+                    abi.encode(
+                        SwapCallbackData({
+                            key: ethKey,
+                            zeroForOne: false,
+                            amountSpecified: -int256(b20Intermediate),
+                            sqrtPriceLimitX96: MAX_SQRT_PRICE - 1,
+                            recipient: recipient,
+                            msgValue: 0
+                        })
+                    )
                 )
-            )
-        );
+            );
         (, ethOut) = abi.decode(hop2Res, (uint256, uint256));
         if (ethOut < minEthOut) revert SlippageExceeded();
 
@@ -722,26 +698,30 @@ contract BulldotRouter is IUnlockCallback {
             hooks: address(0)
         });
 
-        bytes memory res = IPoolManager(poolManager).unlock(
-            abi.encode(
-                CallbackAction.SWAP,
+        bytes memory res = IPoolManager(poolManager)
+            .unlock(
                 abi.encode(
-                    SwapCallbackData({
-                        key: key,
-                        zeroForOne: zeroForOne,
-                        amountSpecified: -int256(amountIn),
-                        sqrtPriceLimitX96: zeroForOne ? MIN_SQRT_PRICE + 1 : MAX_SQRT_PRICE - 1,
-                        recipient: recipient,
-                        msgValue: 0
-                    })
+                    CallbackAction.SWAP,
+                    abi.encode(
+                        SwapCallbackData({
+                            key: key,
+                            zeroForOne: zeroForOne,
+                            amountSpecified: -int256(amountIn),
+                            sqrtPriceLimitX96: zeroForOne ? MIN_SQRT_PRICE + 1 : MAX_SQRT_PRICE - 1,
+                            recipient: recipient,
+                            msgValue: 0
+                        })
+                    )
                 )
-            )
-        );
+            );
 
         (, amountOut) = abi.decode(res, (uint256, uint256));
         if (amountOut < minAmountOut) revert SlippageExceeded();
     }
 
+    /**
+     * @notice Uniswap v4 unlock callback settling swaps and ETH/B20 liquidity additions.
+     */
     function unlockCallback(bytes calldata rawData) external override returns (bytes memory) {
         if (msg.sender != poolManager) revert Reentrancy();
 
@@ -749,15 +729,16 @@ contract BulldotRouter is IUnlockCallback {
 
         if (action == CallbackAction.SWAP) {
             SwapCallbackData memory data = abi.decode(payload, (SwapCallbackData));
-            int256 delta = IPoolManager(poolManager).swap(
-                data.key,
-                IPoolManager.SwapParams({
-                    zeroForOne: data.zeroForOne,
-                    amountSpecified: data.amountSpecified,
-                    sqrtPriceLimitX96: data.sqrtPriceLimitX96
-                }),
-                ""
-            );
+            int256 delta = IPoolManager(poolManager)
+                .swap(
+                    data.key,
+                    IPoolManager.SwapParams({
+                        zeroForOne: data.zeroForOne,
+                        amountSpecified: data.amountSpecified,
+                        sqrtPriceLimitX96: data.sqrtPriceLimitX96
+                    }),
+                    ""
+                );
 
             int128 d0 = int128(delta >> 128);
             int128 d1 = int128(delta);
@@ -788,16 +769,17 @@ contract BulldotRouter is IUnlockCallback {
         } else {
             AddLiquidityCallbackData memory data = abi.decode(payload, (AddLiquidityCallbackData));
             (int24 tickLower, int24 tickUpper) = BulldotV4Math.alignedTickBounds(data.key.tickSpacing);
-            (int256 callerDelta, ) = IPoolManager(poolManager).modifyLiquidity(
-                data.key,
-                IPoolManager.ModifyLiquidityParams({
-                    tickLower: tickLower,
-                    tickUpper: tickUpper,
-                    liquidityDelta: int256(uint256(data.liquidityDelta)),
-                    salt: bytes32(0)
-                }),
-                ""
-            );
+            (int256 callerDelta,) = IPoolManager(poolManager)
+                .modifyLiquidity(
+                    data.key,
+                    IPoolManager.ModifyLiquidityParams({
+                        tickLower: tickLower,
+                        tickUpper: tickUpper,
+                        liquidityDelta: int256(uint256(data.liquidityDelta)),
+                        salt: bytes32(0)
+                    }),
+                    ""
+                );
 
             int128 d0 = int128(callerDelta >> 128);
             int128 d1 = int128(callerDelta);
@@ -826,6 +808,9 @@ contract BulldotRouter is IUnlockCallback {
         }
     }
 
+    /**
+     * @notice Computes initial Uniswap v4 `sqrtPriceX96` ratio from sorted reserve amounts.
+     */
     function calculateSqrtPriceX96(uint256 amount0, uint256 amount1) public pure returns (uint160) {
         if (amount0 == 0 || amount1 == 0) revert ZeroInput();
         return BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);

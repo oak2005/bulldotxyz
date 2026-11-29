@@ -53,13 +53,7 @@ contract BulldotUpgradesTest is Test {
         stocks[2] = address(bTSLA);
 
         factory = new BulldotFactory(
-            address(poolManager),
-            address(0),
-            protocolTreasury,
-            address(feeVault),
-            address(0),
-            address(deployer),
-            stocks
+            address(poolManager), address(0), protocolTreasury, address(feeVault), address(0), address(deployer), stocks
         );
         feeVault.setFactory(address(factory));
         router = new BulldotRouter(address(factory), address(poolManager));
@@ -160,7 +154,7 @@ contract BulldotUpgradesTest is Test {
         uint256 out = router.swapB20ForTokens(curveAddr, address(bCOIN), 10 * 1e18, 0, trader, block.timestamp + 60);
         assertTrue(out > 0);
 
-        (, , , uint256 pendingRaw, ) = feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
+        (,,, uint256 pendingRaw,) = feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
         assertTrue(pendingRaw > 0, "Creator fees should remain safely buffered inside FeeVault");
 
         // Attempting claim while blocked reverts with AddressBlocked(creator)
@@ -291,7 +285,8 @@ contract BulldotUpgradesTest is Test {
 
         // Second trader buys 100 raw split bCOIN (= 20 canonical shares) cleanly without InsufficientReserve
         vm.prank(trader);
-        uint256 tokens2 = router.swapB20ForTokens(curveAddr, address(bCOIN), 100 * 1e18, 0, trader, block.timestamp + 60);
+        uint256 tokens2 =
+            router.swapB20ForTokens(curveAddr, address(bCOIN), 100 * 1e18, 0, trader, block.timestamp + 60);
         assertTrue(tokens2 > 0, "Post-split curve buy must succeed");
         assertTrue(tokens1 + tokens2 < curve.TOTAL_CURVE_TOKENS(), "Tokens sold must never exceed curve cap");
         assertFalse(curve.isGraduated(), "~39.6 shares < 50 target shares");
@@ -299,7 +294,8 @@ contract BulldotUpgradesTest is Test {
         // Verify selling half back remains strictly solvent
         vm.startPrank(trader);
         BulldotToken(tokenAddr).approve(address(router), type(uint256).max);
-        uint256 soldB20 = router.swapTokensForB20(curveAddr, address(bCOIN), tokens2 / 2, 0, trader, block.timestamp + 60);
+        uint256 soldB20 =
+            router.swapTokensForB20(curveAddr, address(bCOIN), tokens2 / 2, 0, trader, block.timestamp + 60);
         vm.stopPrank();
         assertTrue(soldB20 > 0);
     }
@@ -339,12 +335,14 @@ contract BulldotUpgradesTest is Test {
         bCOIN.simulateStockSplit(3 * 1e18);
 
         vm.prank(trader);
-        uint256 v4OutTokens = router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, trader, block.timestamp + 60);
+        uint256 v4OutTokens =
+            router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, trader, block.timestamp + 60);
         assertTrue(v4OutTokens > 0, "Post-graduation v4 buy works across multiplier change");
 
         vm.startPrank(trader);
         BulldotToken(tokenAddr).approve(address(router), type(uint256).max);
-        uint256 v4OutStock = router.swapTokensForB20(tokenAddr, address(bCOIN), v4OutTokens / 2, 0, trader, block.timestamp + 60);
+        uint256 v4OutStock =
+            router.swapTokensForB20(tokenAddr, address(bCOIN), v4OutTokens / 2, 0, trader, block.timestamp + 60);
         vm.stopPrank();
         assertTrue(v4OutStock > 0, "Post-graduation v4 sell works across multiplier change");
     }
@@ -387,7 +385,7 @@ contract BulldotUpgradesTest is Test {
     function test_EquityPriceFeed_TotalReturnAndMarketClosed() public {
         assertEq(coinFeed.decimals(), 8);
         assertEq(coinFeed.description(), "COIN / USD");
-        (, int256 answer, , uint256 updatedAt, ) = coinFeed.latestRoundData();
+        (, int256 answer,, uint256 updatedAt,) = coinFeed.latestRoundData();
         assertEq(answer, 250 * 1e8);
         assertTrue(updatedAt > 0);
         assertTrue(coinFeed.isMarketOpen());
@@ -396,7 +394,7 @@ contract BulldotUpgradesTest is Test {
         coinFeed.setPrice(252 * 1e8, 258.5 * 1e8);
         coinFeed.setMarketOpen(false);
 
-        (, int256 latestSpot, , , ) = coinFeed.latestRoundData();
+        (, int256 latestSpot,,,) = coinFeed.latestRoundData();
         assertEq(latestSpot, 252 * 1e8);
         assertEq(coinFeed.totalReturnAnswer(), 258.5 * 1e8);
         assertFalse(coinFeed.isMarketOpen());
@@ -420,13 +418,8 @@ contract BulldotUpgradesTest is Test {
         );
 
         // Curve direct B20 quote
-        BulldotRouter.FeeQuoteBreakdown memory qDirect = router.getDetailedQuote(
-            curveAddr,
-            address(bCOIN),
-            10 * 1e18,
-            false,
-            false
-        );
+        BulldotRouter.FeeQuoteBreakdown memory qDirect =
+            router.getDetailedQuote(curveAddr, address(bCOIN), 10 * 1e18, false, false);
         assertEq(qDirect.creatorFeeB20, 0.15 * 1e18, "Creator fee = 1.50%");
         assertEq(qDirect.protocolFeeB20, 0.01 * 1e18, "Protocol fee = 0.10%");
         assertEq(qDirect.poolFeeB20, 0);
@@ -434,30 +427,17 @@ contract BulldotUpgradesTest is Test {
         assertEq(qDirect.totalFeeB20, qDirect.creatorFeeB20 + qDirect.protocolFeeB20);
 
         // Curve 2-hop ETH quote includes ETH->Stock v4 hop fee
-        BulldotRouter.FeeQuoteBreakdown memory qEth = router.getDetailedQuote(
-            tokenAddr,
-            address(bCOIN),
-            1 ether,
-            false,
-            true
-        );
+        BulldotRouter.FeeQuoteBreakdown memory qEth =
+            router.getDetailedQuote(tokenAddr, address(bCOIN), 1 ether, false, true);
         assertTrue(qEth.ethHopFeeB20 > 0, "ETH hop fee disclosed");
         assertTrue(qEth.creatorFeeB20 > 0, "Creator fee disclosed");
         assertTrue(qEth.protocolFeeB20 > 0, "Protocol fee disclosed");
-        assertEq(
-            qEth.totalFeeB20,
-            qEth.creatorFeeB20 + qEth.protocolFeeB20 + qEth.poolFeeB20 + qEth.ethHopFeeB20
-        );
+        assertEq(qEth.totalFeeB20, qEth.creatorFeeB20 + qEth.protocolFeeB20 + qEth.poolFeeB20 + qEth.ethHopFeeB20);
 
         // Execute real ETH trade and confirm received tokens match itemized quote closely
         vm.prank(trader);
-        uint256 actualTokensOut = router.swapEthForTokens{value: 1 ether}(
-            tokenAddr,
-            address(bCOIN),
-            0,
-            trader,
-            block.timestamp + 60
-        );
+        uint256 actualTokensOut =
+            router.swapEthForTokens{value: 1 ether}(tokenAddr, address(bCOIN), 0, trader, block.timestamp + 60);
         assertApproxEqRel(actualTokensOut, qEth.amountOut, 0.01e18);
     }
 
@@ -486,8 +466,7 @@ contract BulldotUpgradesTest is Test {
             uint256 feesRaw,
             uint256 feesShares,
             uint256 pendingTreasury,
-            uint256 purchasedRaw,
-            ,
+            uint256 purchasedRaw,,
             uint256 purchaseCount
         ) = feeVault.getCommunityTreasuryMetrics(tokenAddr, address(bCOIN));
 
@@ -509,8 +488,8 @@ contract BulldotUpgradesTest is Test {
         vm.prank(trader);
         feeVault.contributeToStockTreasury(tokenAddr, address(bCOIN), 0.5 * 1e18);
 
-        (, , , , uint256 pendingAfter, uint256 purchasedAfter, , uint256 countAfter) = feeVault
-            .getCommunityTreasuryMetrics(tokenAddr, address(bCOIN));
+        (,,,, uint256 pendingAfter, uint256 purchasedAfter,, uint256 countAfter) =
+            feeVault.getCommunityTreasuryMetrics(tokenAddr, address(bCOIN));
         assertEq(pendingAfter, 0);
         assertEq(purchasedAfter, 0.7 * 1e18);
         assertEq(countAfter, 2);

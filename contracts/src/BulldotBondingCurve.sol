@@ -183,7 +183,11 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         return _tokensToShares(totalB20Deposited);
     }
 
-    function _calcBuyTokensOut(uint256 netShares) internal view returns (uint256 newVirtualShares, uint256 newVirtualTokens, uint256 tokensOut) {
+    function _calcBuyTokensOut(uint256 netShares)
+        internal
+        view
+        returns (uint256 newVirtualShares, uint256 newVirtualTokens, uint256 tokensOut)
+    {
         uint256 k = virtualSharesReserve * virtualTokenReserve;
         newVirtualShares = virtualSharesReserve + netShares;
         // Ceiling division keeps constant-product k monotonic and prevents rounding extraction
@@ -191,7 +195,11 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         tokensOut = virtualTokenReserve > newVirtualTokens ? virtualTokenReserve - newVirtualTokens : 0;
     }
 
-    function _calcSellSharesOut(uint256 tokenAmountIn) internal view returns (uint256 newVirtualTokens, uint256 newVirtualShares, uint256 grossShares) {
+    function _calcSellSharesOut(uint256 tokenAmountIn)
+        internal
+        view
+        returns (uint256 newVirtualTokens, uint256 newVirtualShares, uint256 grossShares)
+    {
         uint256 k = virtualSharesReserve * virtualTokenReserve;
         newVirtualTokens = virtualTokenReserve + tokenAmountIn;
         // Ceiling division keeps constant-product k monotonic and prevents rounding extraction
@@ -199,16 +207,14 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         grossShares = virtualSharesReserve > newVirtualShares ? virtualSharesReserve - newVirtualShares : 0;
     }
 
+    /**
+     * @notice Simulates buying curve tokens with `b20AmountIn` raw B20 stock (accounting for graduation cap & fees).
+     */
     function getAmountOutForBuy(uint256 b20AmountIn)
         external
         view
         override
-        returns (
-            uint256 tokensOut,
-            uint256 effectiveB20In,
-            uint256 refundB20,
-            uint256 fee
-        )
+        returns (uint256 tokensOut, uint256 effectiveB20In, uint256 refundB20, uint256 fee)
     {
         if (isGraduated || b20AmountIn == 0) return (0, 0, 0, 0);
 
@@ -236,18 +242,16 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         uint256 netShares = _tokensToShares(netB20);
         if (netShares == 0) return (0, effectiveB20In, refundB20, fee);
 
-        (, , tokensOut) = _calcBuyTokensOut(netShares);
+        (,, tokensOut) = _calcBuyTokensOut(netShares);
     }
 
-    function getAmountOutForSell(uint256 tokenAmountIn)
-        external
-        view
-        override
-        returns (uint256 b20Out, uint256 fee)
-    {
+    /**
+     * @notice Simulates selling `tokenAmountIn` back into the curve before graduation.
+     */
+    function getAmountOutForSell(uint256 tokenAmountIn) external view override returns (uint256 b20Out, uint256 fee) {
         if (isGraduated || tokenAmountIn == 0) return (0, 0);
 
-        (, , uint256 grossShares) = _calcSellSharesOut(tokenAmountIn);
+        (,, uint256 grossShares) = _calcSellSharesOut(tokenAmountIn);
         uint256 grossB20 = _sharesToTokens(grossShares);
 
         uint256 availableB20 = IB20Stock(b20Stock).balanceOf(address(this));
@@ -261,6 +265,9 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         b20Out = grossB20 > fee ? grossB20 - fee : 0;
     }
 
+    /**
+     * @notice Returns live curve balances, virtual reserves, accumulated canonical shares, target, and graduation state.
+     */
     function getPoolLiquidity()
         external
         view
@@ -284,11 +291,15 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         graduated = isGraduated;
     }
 
-    function buy(
-        uint256 b20AmountIn,
-        uint256 minTokensOut,
-        address recipient
-    ) external override nonReentrant returns (uint256 tokensOut) {
+    /**
+     * @notice Purchases curve tokens using raw B20 stock, refunding excess and auto-graduating upon hitting `targetShares`.
+     */
+    function buy(uint256 b20AmountIn, uint256 minTokensOut, address recipient)
+        external
+        override
+        nonReentrant
+        returns (uint256 tokensOut)
+    {
         if (isGraduated) revert CurveAlreadyGraduated();
         if (b20AmountIn == 0) revert ZeroInput();
         if (recipient == address(0)) revert ZeroAddress();
@@ -363,11 +374,15 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         }
     }
 
-    function sell(
-        uint256 tokenAmountIn,
-        uint256 minB20Out,
-        address recipient
-    ) external override nonReentrant returns (uint256 b20Out) {
+    /**
+     * @notice Sells curve tokens back to the bonding curve for B20 stock prior to graduation.
+     */
+    function sell(uint256 tokenAmountIn, uint256 minB20Out, address recipient)
+        external
+        override
+        nonReentrant
+        returns (uint256 b20Out)
+    {
         if (isGraduated) revert CurveAlreadyGraduated();
         if (tokenAmountIn == 0) revert ZeroInput();
         if (recipient == address(0)) revert ZeroAddress();
@@ -440,6 +455,9 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         } catch {}
     }
 
+    /**
+     * @notice Graduates the curve into a permanent full-range Uniswap v4 pool once `targetShares` is reached.
+     */
     function graduate() external override nonReentrant {
         if (isGraduated) revert CurveAlreadyGraduated();
         if (totalSharesAccumulated() < targetShares) revert TargetNotReached();
@@ -497,16 +515,14 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             IPoolManager(poolManager).initialize(key, sqrtPriceX96);
             uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
             _unlockContext = 1;
-            IPoolManager(poolManager).unlock(
-                abi.encode(
-                    GraduationLockData({
-                        key: key,
-                        liquidityDelta: liquidityDelta,
-                        maxAmount0: amount0,
-                        maxAmount1: amount1
-                    })
-                )
-            );
+            IPoolManager(poolManager)
+                .unlock(
+                    abi.encode(
+                        GraduationLockData({
+                            key: key, liquidityDelta: liquidityDelta, maxAmount0: amount0, maxAmount1: amount1
+                        })
+                    )
+                );
             _unlockContext = 0;
         }
 
@@ -533,20 +549,24 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         }
     }
 
+    /**
+     * @notice Uniswap v4 unlock callback settling matched initial LP tokens and B20 reserves on graduation.
+     */
     function unlockCallback(bytes calldata rawData) external override returns (bytes memory) {
         if (msg.sender != poolManager || _unlockContext != 1) revert Reentrancy();
 
         GraduationLockData memory data = abi.decode(rawData, (GraduationLockData));
-        (int256 callerDelta, ) = IPoolManager(poolManager).modifyLiquidity(
-            data.key,
-            IPoolManager.ModifyLiquidityParams({
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidityDelta: int256(uint256(data.liquidityDelta)),
-                salt: bytes32(0)
-            }),
-            ""
-        );
+        (int256 callerDelta,) = IPoolManager(poolManager)
+            .modifyLiquidity(
+                data.key,
+                IPoolManager.ModifyLiquidityParams({
+                    tickLower: TICK_LOWER,
+                    tickUpper: TICK_UPPER,
+                    liquidityDelta: int256(uint256(data.liquidityDelta)),
+                    salt: bytes32(0)
+                }),
+                ""
+            );
 
         int128 d0 = int128(callerDelta >> 128);
         int128 d1 = int128(callerDelta);
@@ -569,6 +589,9 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         return abi.encode(used0, used1);
     }
 
+    /**
+     * @notice Computes initial Uniswap v4 `sqrtPriceX96` from sorted reserve amounts.
+     */
     function calculateSqrtPriceX96(uint256 amount0, uint256 amount1) public pure returns (uint160) {
         return BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);
     }

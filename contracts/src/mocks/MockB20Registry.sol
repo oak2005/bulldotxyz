@@ -12,18 +12,9 @@ import {IB20Stock} from "../interfaces/IB20Stock.sol";
 contract MockB20Registry is IB20Registry {
     mapping(address => StockMetadata) public stocks;
 
-    function registerStock(
-        address token,
-        string calldata ticker,
-        string calldata cusip,
-        address oracleFeed
-    ) external {
+    function registerStock(address token, string calldata ticker, string calldata cusip, address oracleFeed) external {
         stocks[token] = StockMetadata({
-            ticker: ticker,
-            cusip: cusip,
-            tokenAddress: token,
-            oracleFeed: oracleFeed,
-            isVerified: true
+            ticker: ticker, cusip: cusip, tokenAddress: token, oracleFeed: oracleFeed, isVerified: true
         });
 
         emit StockRegistered(token, ticker, oracleFeed);

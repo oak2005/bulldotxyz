@@ -29,7 +29,7 @@ interface IBulldotFactory {
         address b20Stock;
         address feeRecipient;
         uint16 creatorFeeBps; // Max 250 bps (2.5%)
-        uint16 maxWalletBps;  // Optional per-wallet balance speed bump during curve phase (0 = disabled)
+        uint16 maxWalletBps; // Optional per-wallet balance speed bump during curve phase (0 = disabled)
     }
 
     struct StockCurveConfig {
@@ -62,17 +62,11 @@ interface IBulldotFactory {
     );
 
     event CreatorFeeCollected(
-        address indexed token,
-        address indexed b20Stock,
-        address indexed recipient,
-        uint256 feeAmount
+        address indexed token, address indexed b20Stock, address indexed recipient, uint256 feeAmount
     );
 
     event ProtocolFeeCollected(
-        address indexed token,
-        address indexed stock,
-        address indexed recipient,
-        uint256 feeAmount
+        address indexed token, address indexed stock, address indexed recipient, uint256 feeAmount
     );
 
     event B20RegistryUpdated(address indexed oldRegistry, address indexed newRegistry);

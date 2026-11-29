@@ -28,7 +28,7 @@ contract BaseSepoliaForkTest is Test {
 
     function setUp() public {
         string memory rpcUrl = vm.envOr("BASE_SEPOLIA_RPC_URL", string("https://sepolia.base.org"));
-        
+
         try vm.createSelectFork(rpcUrl) returns (uint256 forkId) {
             console2.log("Fork created successfully with ID:", forkId);
         } catch {
@@ -153,7 +153,10 @@ contract BaseSepoliaForkTest is Test {
         assertEq(bCOIN.balanceOf(curveAddr), 0, "Curve must retain zero B20 post-graduation");
         assertEq(BulldotToken(tokenAddr).balanceOf(curveAddr), 0, "Curve must retain zero tokens post-graduation");
         assertTrue(bCOIN.balanceOf(BASE_SEPOLIA_POOL_MANAGER) > 45 * 1e18, "Migrated B20 locked in v4 PoolManager");
-        assertTrue(BulldotToken(tokenAddr).balanceOf(BASE_SEPOLIA_POOL_MANAGER) > 195_000_000 * 1e18, "Migrated tokens locked in v4 PoolManager");
+        assertTrue(
+            BulldotToken(tokenAddr).balanceOf(BASE_SEPOLIA_POOL_MANAGER) > 195_000_000 * 1e18,
+            "Migrated tokens locked in v4 PoolManager"
+        );
     }
 
     function test_ForkBaseSepolia_InstantPoolEthToTokenSwapAndSell() public {
@@ -174,7 +177,7 @@ contract BaseSepoliaForkTest is Test {
         router.seedEthStockPool{value: 0.01 ether}(address(bCOIN), 0.12e18);
 
         // 2. Launch Instant Uniswap v4 Pool
-        (address tokenAddr, ) = factory.createInstantPool(
+        (address tokenAddr,) = factory.createInstantPool(
             IBulldotFactory.InstantPoolParams({
                 name: "BaseMeme",
                 symbol: "BASEMEME",
@@ -187,39 +190,26 @@ contract BaseSepoliaForkTest is Test {
         vm.stopPrank();
 
         // 3. Quote and buy via 2-hop ETH -> bCOIN -> BASEMEME on real Uniswap v4
-        (uint256 quotedTokens, uint256 estStock, , ) = router.getQuoteEthToTokens(
-            tokenAddr,
-            address(bCOIN),
-            0.0002 ether
-        );
+        (uint256 quotedTokens, uint256 estStock,,) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.0002 ether);
         assertTrue(quotedTokens > 100_000 * 1e18 && estStock > 0, "Quote must reflect real token output");
 
         vm.deal(buyer, 1 ether);
         vm.prank(buyer);
         uint256 tokensBought = router.swapEthForTokens{value: 0.0002 ether}(
-            tokenAddr,
-            address(bCOIN),
-            (quotedTokens * 99) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), (quotedTokens * 99) / 100, buyer, block.timestamp + 300
         );
         assertApproxEqRel(tokensBought, quotedTokens, 0.01e18, "Real v4 swap must match quote within 1%");
 
         // 4. Sell half back via 2-hop BASEMEME -> bCOIN -> ETH on real Uniswap v4
         uint256 sellAmt = tokensBought / 2;
-        (uint256 quotedEth, , , ) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
+        (uint256 quotedEth,,,) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
         assertTrue(quotedEth > 0);
 
         vm.startPrank(buyer);
         BulldotToken(tokenAddr).approve(address(router), sellAmt);
         uint256 ethBefore = buyer.balance;
         uint256 ethOut = router.swapTokensForEth(
-            tokenAddr,
-            address(bCOIN),
-            sellAmt,
-            (quotedEth * 99) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), sellAmt, (quotedEth * 99) / 100, buyer, block.timestamp + 300
         );
         vm.stopPrank();
 
@@ -243,7 +233,7 @@ contract BaseSepoliaForkTest is Test {
         assertTrue(liqAdded > 0, "Real Uniswap v4 liquidity must be added");
 
         // 2. Launch Bonding Curve paired with bCOIN
-        (address tokenAddr, ) = factory.createBondingCurve(
+        (address tokenAddr,) = factory.createBondingCurve(
             IBulldotFactory.BondingCurveParams({
                 name: "ETH Route Token",
                 symbol: "ERT",
@@ -256,11 +246,7 @@ contract BaseSepoliaForkTest is Test {
         vm.stopPrank();
 
         // 3. Read live on-chain 2-hop quote for 0.0001 ETH -> bCOIN -> ERT
-        (uint256 quotedTokens, uint256 estStock, , ) = router.getQuoteEthToTokens(
-            tokenAddr,
-            address(bCOIN),
-            0.0001 ether
-        );
+        (uint256 quotedTokens, uint256 estStock,,) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.0001 ether);
         assertTrue(quotedTokens > 0 && estStock > 0, "Live v4 2-hop buy quote must be positive");
 
         // 4. Execute real atomic ETH -> bCOIN -> ERT buy via Uniswap v4 + BondingCurve
@@ -268,11 +254,7 @@ contract BaseSepoliaForkTest is Test {
         uint256 buyerEthBefore = buyer.balance;
         vm.prank(buyer);
         uint256 tokensBought = router.swapEthForTokens{value: 0.0001 ether}(
-            tokenAddr,
-            address(bCOIN),
-            (quotedTokens * 95) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), (quotedTokens * 95) / 100, buyer, block.timestamp + 300
         );
         assertTrue(tokensBought > 0);
         assertEq(BulldotToken(tokenAddr).balanceOf(buyer), tokensBought);
@@ -280,19 +262,14 @@ contract BaseSepoliaForkTest is Test {
 
         // 5. Execute real atomic ERT -> bCOIN -> ETH sell back to buyer's ETH wallet
         uint256 sellAmount = tokensBought / 2;
-        (uint256 quotedEthOut, , , ) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmount);
+        (uint256 quotedEthOut,,,) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmount);
         assertTrue(quotedEthOut > 0, "Live v4 2-hop sell quote must be positive");
 
         vm.startPrank(buyer);
         BulldotToken(tokenAddr).approve(address(router), sellAmount);
         uint256 ethBeforeSell = buyer.balance;
         uint256 ethReceived = router.swapTokensForEth(
-            tokenAddr,
-            address(bCOIN),
-            sellAmount,
-            (quotedEthOut * 95) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), sellAmount, (quotedEthOut * 95) / 100, buyer, block.timestamp + 300
         );
         vm.stopPrank();
 
@@ -335,12 +312,14 @@ contract BaseSepoliaForkTest is Test {
 
         // Bidirectionally swap across real Base Sepolia PoolManager post-multiplier update
         vm.prank(buyer);
-        uint256 postTokens = router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, buyer, block.timestamp + 300);
+        uint256 postTokens =
+            router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, buyer, block.timestamp + 300);
         assertTrue(postTokens > 0);
 
         vm.startPrank(buyer);
         BulldotToken(tokenAddr).approve(address(router), postTokens / 2);
-        uint256 postB20 = router.swapTokensForB20(tokenAddr, address(bCOIN), postTokens / 2, 0, buyer, block.timestamp + 300);
+        uint256 postB20 =
+            router.swapTokensForB20(tokenAddr, address(bCOIN), postTokens / 2, 0, buyer, block.timestamp + 300);
         vm.stopPrank();
         assertTrue(postB20 > 0);
     }

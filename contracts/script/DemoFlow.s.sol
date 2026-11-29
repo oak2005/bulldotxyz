@@ -17,7 +17,10 @@ import {IB20Stock} from "../src/interfaces/IB20Stock.sol";
 contract PolicyRevertProbe {
     event PolicyRevertVerified(address indexed blockedAccount, bytes4 selector);
 
-    function verifyBlockedTransfer(address b20Stock, address blockedAccount) external returns (bool reverted, bytes4 selector) {
+    function verifyBlockedTransfer(address b20Stock, address blockedAccount)
+        external
+        returns (bool reverted, bytes4 selector)
+    {
         try IB20Stock(b20Stock).transfer(blockedAccount, 1) {
             return (false, bytes4(0));
         } catch (bytes memory errData) {
@@ -69,13 +72,7 @@ contract DemoFlowScript is Script {
         BulldotFeeVault feeVault = new BulldotFeeVault();
         BulldotCurveDeployer deployer = new BulldotCurveDeployer();
         BulldotFactory factory = new BulldotFactory(
-            poolManager,
-            positionManager,
-            protocolTreasury,
-            address(feeVault),
-            address(0),
-            address(deployer),
-            stocks
+            poolManager, positionManager, protocolTreasury, address(feeVault), address(0), address(deployer), stocks
         );
         feeVault.setFactory(address(factory));
 
@@ -114,23 +111,18 @@ contract DemoFlowScript is Script {
         console2.log("      Per-stock Target Shares:", BulldotBondingCurve(curveAddr).targetShares());
 
         // 2. PRE-TRADE DETAILED FEE QUOTE + BUY WITH ETH
-        BulldotRouter.FeeQuoteBreakdown memory ethQuote = router.getDetailedQuote(
-            curveAddr,
-            address(bCOIN),
-            0.0002 ether,
-            false,
-            true
-        );
+        BulldotRouter.FeeQuoteBreakdown memory ethQuote =
+            router.getDetailedQuote(curveAddr, address(bCOIN), 0.0002 ether, false, true);
         console2.log("[2/6] Pre-trade ETH Quote out (tokens):", ethQuote.amountOut);
-        console2.log("      Creator / Protocol / ETH-Hop Fee (bCOIN):", ethQuote.creatorFeeB20, ethQuote.protocolFeeB20, ethQuote.ethHopFeeB20);
-
-        uint256 tokensBought = router.swapEthForTokens{value: 0.0002 ether}(
-            curveAddr,
-            address(bCOIN),
-            0,
-            actor,
-            block.timestamp + 300
+        console2.log(
+            "      Creator / Protocol / ETH-Hop Fee (bCOIN):",
+            ethQuote.creatorFeeB20,
+            ethQuote.protocolFeeB20,
+            ethQuote.ethHopFeeB20
         );
+
+        uint256 tokensBought =
+            router.swapEthForTokens{value: 0.0002 ether}(curveAddr, address(bCOIN), 0, actor, block.timestamp + 300);
         console2.log("      Executed ETH -> bCOIN -> Token swap! Tokens received:", tokensBought);
 
         // 3. MULTIPLIER CHANGE MID-CURVE (STOCK SPLIT + DIVIDEND ADJUSTMENT)
@@ -141,14 +133,8 @@ contract DemoFlowScript is Script {
         console2.log("[3/6] Multiplier updated mid-curve (2x split + dividend):", liveMult);
 
         // Buy more post-split without hitting InsufficientReserve
-        uint256 postSplitOut = router.swapB20ForTokens(
-            curveAddr,
-            address(bCOIN),
-            8 * 1e18,
-            0,
-            actor,
-            block.timestamp + 300
-        );
+        uint256 postSplitOut =
+            router.swapB20ForTokens(curveAddr, address(bCOIN), 8 * 1e18, 0, actor, block.timestamp + 300);
         console2.log("      Post-split curve buy succeeded! Tokens received:", postSplitOut);
 
         // 4. BLOCKED-ADDRESS COMPLIANCE REVERT PROOF (via on-chain PolicyRevertProbe)
@@ -164,35 +150,16 @@ contract DemoFlowScript is Script {
         router.swapB20ForTokens(curveAddr, address(bCOIN), 30 * 1e18, 0, actor, block.timestamp + 300);
         require(BulldotBondingCurve(curveAddr).isGraduated(), "Graduation did not complete");
 
-        uint256 v4PostGradOut = router.swapB20ForTokens(
-            memeToken,
-            address(bCOIN),
-            2 * 1e18,
-            0,
-            actor,
-            block.timestamp + 300
-        );
+        uint256 v4PostGradOut =
+            router.swapB20ForTokens(memeToken, address(bCOIN), 2 * 1e18, 0, actor, block.timestamp + 300);
         console2.log("[5/6] Graduated to Base Sepolia Uniswap v4! Post-grad v4 buy tokens:", v4PostGradOut);
 
         // 6. FEE & COMMUNITY STOCK TREASURY REPORT
         uint256 settledTreasury = feeVault.settleTreasuryAllocation(memeToken, address(bCOIN));
-        (
-            uint256 rawRecv,
-            uint256 sharesRecv,
-            uint256 rawClaimed,
-            uint256 pendingCreatorRaw,
-
-        ) = feeVault.getFeeMetrics(memeToken, address(bCOIN));
-        (
-            ,
-            uint16 splitBps,
-            uint256 tFeesRaw,
-            ,
-            uint256 tPendingRaw,
-            uint256 tPurchasedRaw,
-            ,
-            uint256 tCount
-        ) = feeVault.getCommunityTreasuryMetrics(memeToken, address(bCOIN));
+        (uint256 rawRecv, uint256 sharesRecv, uint256 rawClaimed, uint256 pendingCreatorRaw,) =
+            feeVault.getFeeMetrics(memeToken, address(bCOIN));
+        (, uint16 splitBps, uint256 tFeesRaw,, uint256 tPendingRaw, uint256 tPurchasedRaw,, uint256 tCount) =
+            feeVault.getCommunityTreasuryMetrics(memeToken, address(bCOIN));
 
         console2.log("[6/6] === FEE & COMMUNITY TREASURY REPORT ===");
         console2.log("      Total FeeVault Raw / Shares:", rawRecv, sharesRecv);

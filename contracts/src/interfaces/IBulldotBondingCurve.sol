@@ -13,19 +13,11 @@ interface IBulldotBondingCurve {
     error InvalidCurveConfig();
 
     event TokensPurchased(
-        address indexed buyer,
-        address indexed recipient,
-        uint256 b20In,
-        uint256 tokensOut,
-        uint256 feeB20
+        address indexed buyer, address indexed recipient, uint256 b20In, uint256 tokensOut, uint256 feeB20
     );
 
     event TokensSold(
-        address indexed seller,
-        address indexed recipient,
-        uint256 tokensIn,
-        uint256 b20Out,
-        uint256 feeB20
+        address indexed seller, address indexed recipient, uint256 tokensIn, uint256 b20Out, uint256 feeB20
     );
 
     event Graduated(
@@ -38,17 +30,10 @@ interface IBulldotBondingCurve {
     );
 
     event GraduationExcessBurned(
-        address indexed token,
-        address indexed b20Stock,
-        uint256 tokensBurned,
-        uint256 b20Burned
+        address indexed token, address indexed b20Stock, uint256 tokensBurned, uint256 b20Burned
     );
 
-    event CreatorFeeCollected(
-        address indexed token,
-        address indexed recipient,
-        uint256 feeAmount
-    );
+    event CreatorFeeCollected(address indexed token, address indexed recipient, uint256 feeAmount);
 
     function token() external view returns (address);
     function b20Stock() external view returns (address);
@@ -70,17 +55,9 @@ interface IBulldotBondingCurve {
     function getAmountOutForBuy(uint256 b20AmountIn)
         external
         view
-        returns (
-            uint256 tokensOut,
-            uint256 effectiveB20In,
-            uint256 refundB20,
-            uint256 fee
-        );
+        returns (uint256 tokensOut, uint256 effectiveB20In, uint256 refundB20, uint256 fee);
 
-    function getAmountOutForSell(uint256 tokenAmountIn)
-        external
-        view
-        returns (uint256 b20Out, uint256 fee);
+    function getAmountOutForSell(uint256 tokenAmountIn) external view returns (uint256 b20Out, uint256 fee);
 
     function getPoolLiquidity()
         external

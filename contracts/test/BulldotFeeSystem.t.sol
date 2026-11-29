@@ -89,7 +89,7 @@ contract BulldotFeeSystemTest is Test {
         });
 
         vm.prank(creator);
-        (address tokenAddr, ) = factory.createInstantPool(params);
+        (address tokenAddr,) = factory.createInstantPool(params);
 
         // Verify initial fee delivered to initialFeeRecipient
         uint256 expectedCreatorFee = (initialB20 * creatorFeeBps) / 10_000;
@@ -137,13 +137,8 @@ contract BulldotFeeSystemTest is Test {
         uint256 fee1 = (10 * 1e18 * uint256(creatorFeeBps)) / 10_000;
 
         // Query transparent metrics from FeeVault
-        (
-            uint256 rawReceived1,
-            uint256 sharesReceived1,
-            ,
-            uint256 pending1,
-            uint256 mult1
-        ) = feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
+        (uint256 rawReceived1, uint256 sharesReceived1,, uint256 pending1, uint256 mult1) =
+            feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
 
         assertEq(rawReceived1, fee1);
         assertEq(sharesReceived1, fee1); // 1 token = 1 share at 1.0x
@@ -160,13 +155,8 @@ contract BulldotFeeSystemTest is Test {
 
         uint256 fee2 = (20 * 1e18 * uint256(creatorFeeBps)) / 10_000;
 
-        (
-            uint256 rawReceived2,
-            uint256 sharesReceived2,
-            ,
-            ,
-            uint256 mult2
-        ) = feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
+        (uint256 rawReceived2, uint256 sharesReceived2,,, uint256 mult2) =
+            feeVault.getFeeMetrics(tokenAddr, address(bCOIN));
 
         assertEq(rawReceived2, fee1 + fee2);
         // Under 2x multiplier, fee2 tokens (0.2 tokens) equal 0.1 shares (fee1 shares)
@@ -323,7 +313,7 @@ contract BulldotFeeSystemTest is Test {
         });
 
         vm.prank(creator);
-        (address tokenAddr, ) = factory.createBondingCurve(params);
+        (address tokenAddr,) = factory.createBondingCurve(params);
 
         // Non-manager reverts explicitly with Unauthorized
         vm.prank(buyer);

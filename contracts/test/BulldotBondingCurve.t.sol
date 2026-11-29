@@ -21,7 +21,7 @@ contract BulldotBondingCurveTest is Test {
     address public bob = address(0xBBBB);
 
     uint256 public constant CREATOR_FEE_BPS = 100; // 1%
-    uint256 public constant PROTOCOL_FEE_BPS = 10;  // 0.1% (maximum allowable treasury fee)
+    uint256 public constant PROTOCOL_FEE_BPS = 10; // 0.1% (maximum allowable treasury fee)
     uint256 public constant TARGET_SHARES = 50 * 1e18; // 50 shares target
 
     function setUp() public {

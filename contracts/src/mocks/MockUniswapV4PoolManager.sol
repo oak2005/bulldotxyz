@@ -23,7 +23,9 @@ contract MockUniswapV4PoolManager is IPoolManager {
     // Reverse lookup from derived storage slot -> value for extsload simulation
     mapping(bytes32 => bytes32) internal _slots;
 
-    event PoolInitialized(bytes32 indexed poolId, address currency0, address currency1, uint24 fee, uint160 sqrtPriceX96);
+    event PoolInitialized(
+        bytes32 indexed poolId, address currency0, address currency1, uint24 fee, uint160 sqrtPriceX96
+    );
     event LiquidityModified(bytes32 indexed poolId, int24 tickLower, int24 tickUpper, int256 liquidityDelta);
 
     receive() external payable {}
@@ -52,11 +54,11 @@ contract MockUniswapV4PoolManager is IPoolManager {
         return IUnlockCallback(msg.sender).unlockCallback(data);
     }
 
-    function modifyLiquidity(
-        PoolKey memory key,
-        ModifyLiquidityParams memory params,
-        bytes calldata
-    ) external override returns (int256 callerDelta, int256 feesAccrued) {
+    function modifyLiquidity(PoolKey memory key, ModifyLiquidityParams memory params, bytes calldata)
+        external
+        override
+        returns (int256 callerDelta, int256 feesAccrued)
+    {
         bytes32 id = PoolId.unwrap(key.toId());
         require(initializedPools[id], "POOL_NOT_INITIALIZED");
         require(params.liquidityDelta > 0, "POSITIVE_LIQ_ONLY");
@@ -77,11 +79,11 @@ contract MockUniswapV4PoolManager is IPoolManager {
         return (packed, 0);
     }
 
-    function swap(
-        PoolKey memory key,
-        SwapParams memory params,
-        bytes calldata
-    ) external override returns (int256 delta) {
+    function swap(PoolKey memory key, SwapParams memory params, bytes calldata)
+        external
+        override
+        returns (int256 delta)
+    {
         bytes32 id = PoolId.unwrap(key.toId());
         require(initializedPools[id], "POOL_NOT_INITIALIZED");
         require(params.amountSpecified < 0, "EXACT_INPUT_ONLY");
@@ -102,7 +104,8 @@ contract MockUniswapV4PoolManager is IPoolManager {
             uint256 amount0Out = (r0 * netIn) / (r1 + netIn);
             poolReserve1[id] = r1 + netIn;
             poolReserve0[id] = r0 - amount0Out;
-            delta = (int256(int128(uint128(amount0Out))) << 128) | int256(uint256(uint128(-int128(uint128(amount1InSafe(amountIn))))));
+            delta = (int256(int128(uint128(amount0Out))) << 128)
+                | int256(uint256(uint128(-int128(uint128(amount1InSafe(amountIn))))));
         }
 
         // Update sqrtPriceX96 with 18-dec precision to match new reserves
@@ -136,7 +139,7 @@ contract MockUniswapV4PoolManager is IPoolManager {
     function take(address currency, address to, uint256 amount) external override {
         if (amount == 0) return;
         if (currency == address(0)) {
-            (bool ok, ) = payable(to).call{value: amount}("");
+            (bool ok,) = payable(to).call{value: amount}("");
             require(ok, "ETH_TAKE_FAILED");
         } else {
             require(IB20Stock(currency).transfer(to, amount), "ERC20_TAKE_FAILED");

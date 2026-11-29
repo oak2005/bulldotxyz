@@ -28,11 +28,11 @@ library BulldotV4Math {
         return uint160(price);
     }
 
-    function computeFullRangeLiquidity(
-        uint160 sqrtPriceX96,
-        uint256 amount0Max,
-        uint256 amount1Max
-    ) internal pure returns (uint128) {
+    function computeFullRangeLiquidity(uint160 sqrtPriceX96, uint256 amount0Max, uint256 amount1Max)
+        internal
+        pure
+        returns (uint128)
+    {
         uint256 l0 = mulDiv(amount0Max, uint256(sqrtPriceX96), 1 << 96);
         uint256 l1 = mulDiv(amount1Max, 1 << 96, uint256(sqrtPriceX96));
         uint256 liq = l0 < l1 ? l0 : l1;
@@ -42,10 +42,11 @@ library BulldotV4Math {
         return uint128(liq);
     }
 
-    function computeVirtualReserves(
-        uint160 sqrtPriceX96,
-        uint128 liquidity
-    ) internal pure returns (uint256 reserve0, uint256 reserve1) {
+    function computeVirtualReserves(uint160 sqrtPriceX96, uint128 liquidity)
+        internal
+        pure
+        returns (uint256 reserve0, uint256 reserve1)
+    {
         if (sqrtPriceX96 == 0 || liquidity == 0) return (0, 0);
         reserve0 = mulDiv(uint256(liquidity), 1 << 96, uint256(sqrtPriceX96));
         reserve1 = mulDiv(uint256(liquidity), uint256(sqrtPriceX96), 1 << 96);

@@ -64,13 +64,7 @@ contract DeployV4Script is Script {
         BulldotFeeVault feeVault = new BulldotFeeVault();
         BulldotCurveDeployer deployer = new BulldotCurveDeployer();
         BulldotFactory factory = new BulldotFactory(
-            poolManager,
-            positionManager,
-            treasury,
-            address(feeVault),
-            address(registry),
-            address(deployer),
-            stocks
+            poolManager, positionManager, treasury, address(feeVault), address(registry), address(deployer), stocks
         );
         // Permanently bind Factory -> FeeVault (one-time setter sets factoryLocked = true)
         feeVault.setFactory(address(factory));
@@ -93,7 +87,7 @@ contract DeployV4Script is Script {
             uint256(3000000000000000), // 0.003 bCOIN (~$0.75)
             uint256(5357142857142857), // 0.00535 bNVDA (~$0.75)
             uint256(3260869565217391), // 0.00326 bAAPL (~$0.75)
-            uint256(2205882352941176)  // 0.00221 bTSLA (~$0.75)
+            uint256(2205882352941176) // 0.00221 bTSLA (~$0.75)
         ];
         for (uint256 i = 0; i < 4; i++) {
             router.setEthPoolConfig(stocks[i], 500, 10);

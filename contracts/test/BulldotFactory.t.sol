@@ -177,7 +177,11 @@ contract BulldotFactoryTest is Test {
 
         assertTrue(tokensReceived > 0, "Buyer should receive tokens");
         uint256 expectedCreatorFee = (buyAmount * creatorFeeBps) / 10_000;
-        assertEq(feeVault.pendingRawBalance(tokenAddr, address(bCOIN)), expectedCreatorFee, "Creator fee buffered in feeVault for claim");
+        assertEq(
+            feeVault.pendingRawBalance(tokenAddr, address(bCOIN)),
+            expectedCreatorFee,
+            "Creator fee buffered in feeVault for claim"
+        );
 
         uint256 remainingB20Needed = 60 * 1e18;
         vm.prank(buyer);
@@ -239,7 +243,7 @@ contract BulldotFactoryTest is Test {
         });
 
         vm.prank(creator);
-        (address tokenAddr, ) = factory.createInstantPool(params);
+        (address tokenAddr,) = factory.createInstantPool(params);
 
         assertTrue(factory.isOfficialLaunch(tokenAddr), "Launched token must have official verification badge");
         assertFalse(factory.isOfficialLaunch(address(0xDEADBEEF)), "Random token must not have verification badge");

@@ -35,13 +35,7 @@ contract BulldotRouterTest is Test {
         verifiedList[0] = address(bCOIN);
 
         factory = new BulldotFactory(
-            address(poolManager),
-            address(0),
-            owner,
-            address(feeVault),
-            address(0),
-            address(curveDeployer),
-            verifiedList
+            address(poolManager), address(0), owner, address(feeVault), address(0), address(curveDeployer), verifiedList
         );
         feeVault.setFactory(address(factory));
 
@@ -70,14 +64,8 @@ contract BulldotRouterTest is Test {
 
         uint256 b20Deposit = 5 * 1e18; // 5 bCOIN
         vm.prank(buyer);
-        uint256 tokensOut = router.swapB20ForTokens(
-            curveAddr,
-            address(bCOIN),
-            b20Deposit,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        uint256 tokensOut =
+            router.swapB20ForTokens(curveAddr, address(bCOIN), b20Deposit, 0, buyer, block.timestamp + 300);
 
         assertTrue(tokensOut > 0, "Buyer should receive tokens from router");
         assertEq(BulldotToken(tokenAddr).balanceOf(buyer), tokensOut);
@@ -97,11 +85,7 @@ contract BulldotRouterTest is Test {
         (, address curveAddr) = factory.createBondingCurve(params);
 
         uint256 b20Input = 2 * 1e18; // 2 bCOIN
-        (uint256 expectedTokensOut, uint256 fee, uint256 priceImpactBps) = router.getQuote(
-            curveAddr,
-            b20Input,
-            false
-        );
+        (uint256 expectedTokensOut, uint256 fee, uint256 priceImpactBps) = router.getQuote(curveAddr, b20Input, false);
 
         assertTrue(expectedTokensOut > 0, "Quote should return positive output");
         assertTrue(fee > 0, "Fee should be non-zero");
@@ -145,18 +129,12 @@ contract BulldotRouterTest is Test {
         });
 
         vm.prank(creator);
-        (address tokenAddr, ) = factory.createBondingCurve(params);
+        (address tokenAddr,) = factory.createBondingCurve(params);
 
         // Buyer passes token address directly instead of curve address
         vm.prank(buyer);
-        uint256 tokensOut = router.swapB20ForTokens(
-            tokenAddr,
-            address(bCOIN),
-            3 * 1e18,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        uint256 tokensOut =
+            router.swapB20ForTokens(tokenAddr, address(bCOIN), 3 * 1e18, 0, buyer, block.timestamp + 300);
 
         assertTrue(tokensOut > 0, "Buyer should receive tokens using token address");
         assertEq(BulldotToken(tokenAddr).balanceOf(buyer), tokensOut);
@@ -173,18 +151,12 @@ contract BulldotRouterTest is Test {
         });
 
         vm.prank(creator);
-        (address tokenAddr, ) = factory.createBondingCurve(params);
+        (address tokenAddr,) = factory.createBondingCurve(params);
 
         // First buy
         vm.prank(buyer);
-        uint256 tokensBought = router.swapB20ForTokens(
-            tokenAddr,
-            address(bCOIN),
-            5 * 1e18,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        uint256 tokensBought =
+            router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, buyer, block.timestamp + 300);
 
         // Now approve and sell half of tokens via router
         uint256 tokensToSell = tokensBought / 2;
@@ -192,14 +164,8 @@ contract BulldotRouterTest is Test {
         BulldotToken(tokenAddr).approve(address(router), type(uint256).max);
 
         uint256 b20Before = bCOIN.balanceOf(buyer);
-        uint256 b20Out = router.swapTokensForB20(
-            tokenAddr,
-            address(bCOIN),
-            tokensToSell,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        uint256 b20Out =
+            router.swapTokensForB20(tokenAddr, address(bCOIN), tokensToSell, 0, buyer, block.timestamp + 300);
         vm.stopPrank();
 
         assertTrue(b20Out > 0, "Buyer should receive B20 on sell");
@@ -221,28 +187,14 @@ contract BulldotRouterTest is Test {
 
         // Buyer buys 49 bCOIN (near graduation)
         vm.prank(buyer);
-        router.swapB20ForTokens(
-            tokenAddr,
-            address(bCOIN),
-            49 * 1e18,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        router.swapB20ForTokens(tokenAddr, address(bCOIN), 49 * 1e18, 0, buyer, block.timestamp + 300);
 
         // Buyer sends 100 bCOIN to trigger graduation (only ~1.5 bCOIN needed)
         bCOIN.mint(buyer, 100 * 1e18);
         uint256 buyerB20Before = bCOIN.balanceOf(buyer);
 
         vm.prank(buyer);
-        router.swapB20ForTokens(
-            tokenAddr,
-            address(bCOIN),
-            100 * 1e18,
-            0,
-            buyer,
-            block.timestamp + 300
-        );
+        router.swapB20ForTokens(tokenAddr, address(bCOIN), 100 * 1e18, 0, buyer, block.timestamp + 300);
 
         assertTrue(BulldotBondingCurve(curveAddr).isGraduated(), "Curve must be graduated");
         uint256 buyerB20After = bCOIN.balanceOf(buyer);
@@ -260,7 +212,7 @@ contract BulldotRouterTest is Test {
         bCOIN.approve(address(router), type(uint256).max);
         router.seedEthStockPool{value: 1 ether}(address(bCOIN), 10 * 1e18);
 
-        (address tokenAddr, ) = factory.createBondingCurve(
+        (address tokenAddr,) = factory.createBondingCurve(
             IBulldotFactory.BondingCurveParams({
                 name: "Unit ETH Route",
                 symbol: "UER",
@@ -272,34 +224,25 @@ contract BulldotRouterTest is Test {
         );
         vm.stopPrank();
 
-        (uint256 quotedTokens, , , ) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.1 ether);
+        (uint256 quotedTokens,,,) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.1 ether);
         assertTrue(quotedTokens > 0);
 
         vm.deal(buyer, 5 ether);
         vm.prank(buyer);
         uint256 bought = router.swapEthForTokens{value: 0.1 ether}(
-            tokenAddr,
-            address(bCOIN),
-            quotedTokens,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), quotedTokens, buyer, block.timestamp + 300
         );
         assertEq(BulldotToken(tokenAddr).balanceOf(buyer), bought);
 
         uint256 sellAmt = bought / 2;
-        (uint256 quotedEth, , , ) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
+        (uint256 quotedEth,,,) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
         assertTrue(quotedEth > 0);
 
         vm.startPrank(buyer);
         BulldotToken(tokenAddr).approve(address(router), sellAmt);
         uint256 ethBefore = buyer.balance;
         uint256 ethGot = router.swapTokensForEth(
-            tokenAddr,
-            address(bCOIN),
-            sellAmt,
-            (quotedEth * 99) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), sellAmt, (quotedEth * 99) / 100, buyer, block.timestamp + 300
         );
         vm.stopPrank();
 
@@ -316,7 +259,7 @@ contract BulldotRouterTest is Test {
         bCOIN.approve(address(factory), type(uint256).max);
         router.seedEthStockPool{value: 1 ether}(address(bCOIN), 12.5e18);
 
-        (address tokenAddr, ) = factory.createInstantPool(
+        (address tokenAddr,) = factory.createInstantPool(
             IBulldotFactory.InstantPoolParams({
                 name: "Instant Equity Meme",
                 symbol: "IEM",
@@ -329,39 +272,30 @@ contract BulldotRouterTest is Test {
         vm.stopPrank();
 
         // Direct quote must reflect true multi-million token rate (NOT 1:1)
-        (uint256 quotedFor1Stock, , ) = router.getQuote(tokenAddr, 1e18, false);
+        (uint256 quotedFor1Stock,,) = router.getQuote(tokenAddr, 1e18, false);
         assertTrue(quotedFor1Stock > 100_000_000 * 1e18, "Instant quote must reflect actual v4 reserve ratio");
 
         // 2-hop ETH buy
-        (uint256 quotedTokens, uint256 estStock, , ) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.05 ether);
+        (uint256 quotedTokens, uint256 estStock,,) = router.getQuoteEthToTokens(tokenAddr, address(bCOIN), 0.05 ether);
         assertTrue(quotedTokens > 10_000_000 * 1e18 && estStock > 0);
 
         vm.deal(buyer, 2 ether);
         vm.prank(buyer);
         uint256 bought = router.swapEthForTokens{value: 0.05 ether}(
-            tokenAddr,
-            address(bCOIN),
-            (quotedTokens * 99) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), (quotedTokens * 99) / 100, buyer, block.timestamp + 300
         );
         assertApproxEqRel(bought, quotedTokens, 0.01e18);
 
         // 2-hop ETH sell
         uint256 sellAmt = bought / 2;
-        (uint256 quotedEth, , , ) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
+        (uint256 quotedEth,,,) = router.getQuoteTokensToEth(tokenAddr, address(bCOIN), sellAmt);
         assertTrue(quotedEth > 0);
 
         vm.startPrank(buyer);
         BulldotToken(tokenAddr).approve(address(router), sellAmt);
         uint256 ethBefore = buyer.balance;
         uint256 ethOut = router.swapTokensForEth(
-            tokenAddr,
-            address(bCOIN),
-            sellAmt,
-            (quotedEth * 99) / 100,
-            buyer,
-            block.timestamp + 300
+            tokenAddr, address(bCOIN), sellAmt, (quotedEth * 99) / 100, buyer, block.timestamp + 300
         );
         vm.stopPrank();
 

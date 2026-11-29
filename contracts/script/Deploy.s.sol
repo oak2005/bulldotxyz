@@ -81,8 +81,8 @@ contract DeployScript is Script {
         address protocolFeeRecipient = chainId == 84532
             ? 0xc96147c68ca8e153e70B3bC4745b8d974bDd212A
             : (configProtocolFeeRecipient != address(0)
-                ? configProtocolFeeRecipient
-                : (deployerPrivateKey != 0 ? vm.addr(deployerPrivateKey) : msg.sender));
+                    ? configProtocolFeeRecipient
+                    : (deployerPrivateKey != 0 ? vm.addr(deployerPrivateKey) : msg.sender));
 
         BulldotFactory factory = new BulldotFactory(
             poolManager,

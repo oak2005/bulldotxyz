@@ -59,21 +59,33 @@ contract BulldotToken {
         );
     }
 
+    /**
+     * @notice Returns the active EIP-712 domain separator (recomputed automatically on chain fork).
+     */
     function DOMAIN_SEPARATOR() public view returns (bytes32) {
         return block.chainid == INITIAL_CHAIN_ID ? INITIAL_DOMAIN_SEPARATOR : _computeDomainSeparator();
     }
 
+    /**
+     * @notice Transfers `amount` tokens from `msg.sender` to `to`.
+     */
     function transfer(address to, uint256 amount) external returns (bool) {
         _transfer(msg.sender, to, amount);
         return true;
     }
 
+    /**
+     * @notice Approves `spender` to transfer up to `amount` tokens on behalf of `msg.sender`.
+     */
     function approve(address spender, uint256 amount) external returns (bool) {
         allowance[msg.sender][spender] = amount;
         emit Approval(msg.sender, spender, amount);
         return true;
     }
 
+    /**
+     * @notice Transfers `amount` tokens from `from` to `to` using allowance.
+     */
     function transferFrom(address from, address to, uint256 amount) external returns (bool) {
         uint256 currentAllowance = allowance[from][msg.sender];
         if (currentAllowance != type(uint256).max) {
@@ -98,15 +110,12 @@ contract BulldotToken {
         emit Transfer(from, to, amount);
     }
 
-    function permit(
-        address owner,
-        address spender,
-        uint256 value,
-        uint256 deadline,
-        uint8 v,
-        bytes32 r,
-        bytes32 s
-    ) external {
+    /**
+     * @notice Approves `spender` via EIP-2612 secp256k1 signature with s-malleability enforcement.
+     */
+    function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)
+        external
+    {
         if (block.timestamp > deadline) revert PermitExpired();
 
         // Prevent signature malleability (s in lower half of secp256k1 order)
@@ -115,9 +124,7 @@ contract BulldotToken {
         }
         if (v != 27 && v != 28) revert InvalidSigner();
 
-        bytes32 structHash = keccak256(
-            abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonces[owner]++, deadline)
-        );
+        bytes32 structHash = keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonces[owner]++, deadline));
         bytes32 hash = keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR(), structHash));
         address signer = ecrecover(hash, v, r, s);
         if (signer == address(0) || signer != owner) revert InvalidSigner();

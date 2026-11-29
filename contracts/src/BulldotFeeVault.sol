@@ -34,30 +34,14 @@ contract BulldotFeeVault {
     );
 
     event FeeClaimed(
-        address indexed token,
-        address indexed stock,
-        address indexed recipient,
-        uint256 rawAmount,
-        uint256 shareAmount
+        address indexed token, address indexed stock, address indexed recipient, uint256 rawAmount, uint256 shareAmount
     );
 
-    event FeeRecipientRedirected(
-        address indexed token,
-        address indexed oldRecipient,
-        address indexed newRecipient
-    );
+    event FeeRecipientRedirected(address indexed token, address indexed oldRecipient, address indexed newRecipient);
 
-    event TokenManagerTransferred(
-        address indexed token,
-        address indexed oldManager,
-        address indexed newManager
-    );
+    event TokenManagerTransferred(address indexed token, address indexed oldManager, address indexed newManager);
 
-    event CommunityTreasuryConfigured(
-        address indexed token,
-        address indexed treasuryAddress,
-        uint16 shareBps
-    );
+    event CommunityTreasuryConfigured(address indexed token, address indexed treasuryAddress, uint16 shareBps);
 
     event TreasuryFeeAllocated(
         address indexed token,
@@ -114,6 +98,9 @@ contract BulldotFeeVault {
         deployer = msg.sender;
     }
 
+    /**
+     * @notice Permanently binds the authorized `BulldotFactory` contract (deployer-gated, one-time only).
+     */
     function setFactory(address _factory) external {
         if (factoryLocked) revert FactoryAlreadyLocked();
         if (msg.sender != deployer) revert Unauthorized();
@@ -123,6 +110,9 @@ contract BulldotFeeVault {
         emit FactoryLocked(_factory);
     }
 
+    /**
+     * @notice Registers a newly launched token with its initial creator fee recipient and manager (factory only).
+     */
     function registerToken(address token, address initialRecipient, address manager) external {
         if (msg.sender != factory) revert Unauthorized();
         if (token == address(0) || initialRecipient == address(0)) revert ZeroAddress();
@@ -133,11 +123,10 @@ contract BulldotFeeVault {
         emit FeeRecipientRedirected(token, address(0), initialRecipient);
     }
 
-    function configureCommunityTreasury(
-        address token,
-        address treasuryAddr,
-        uint16 shareBps
-    ) external {
+    /**
+     * @notice Sets or updates the disclosed Community Stock Treasury revenue split for `token` (manager only).
+     */
+    function configureCommunityTreasury(address token, address treasuryAddr, uint16 shareBps) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
         if (shareBps > 10_000) revert InvalidBps();
         if (shareBps > 0 && treasuryAddr == address(0)) revert ZeroAddress();
@@ -147,6 +136,9 @@ contract BulldotFeeVault {
         emit CommunityTreasuryConfigured(token, treasuryAddr, shareBps);
     }
 
+    /**
+     * @notice Redirects creator fee routing for `token` to `newRecipient` (manager only).
+     */
     function redirectFeeRecipient(address token, address newRecipient) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
         if (newRecipient == address(0)) revert ZeroAddress();
@@ -157,6 +149,9 @@ contract BulldotFeeVault {
         emit FeeRecipientRedirected(token, oldRecipient, newRecipient);
     }
 
+    /**
+     * @notice Transfers manager control over `token` fee routing to `newManager`.
+     */
     function transferTokenManager(address token, address newManager) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
         if (newManager == address(0)) revert ZeroAddress();
@@ -167,6 +162,9 @@ contract BulldotFeeVault {
         emit TokenManagerTransferred(token, oldManager, newManager);
     }
 
+    /**
+     * @notice Permanently renounces manager control for `token`, freezing recipient & treasury split immutably.
+     */
     function renounceTokenManager(address token) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
 
@@ -176,13 +174,20 @@ contract BulldotFeeVault {
         emit TokenManagerTransferred(token, oldManager, address(0));
     }
 
+    /**
+     * @notice Deposits creator fee in raw B20 stock for a factory-registered `token`, splitting any treasury share.
+     */
     function depositFeeFor(
         address token,
         address stock,
-        address /* fallbackRecipient */,
+        address,
+        /* fallbackRecipient */
         uint256 rawAmount,
         bool autoForward
-    ) public nonReentrant {
+    )
+        public
+        nonReentrant
+    {
         if (rawAmount == 0) revert ZeroAmount();
         if (stock == address(0)) revert ZeroAddress();
 
@@ -246,15 +251,16 @@ contract BulldotFeeVault {
         }
     }
 
-    function depositFee(
-        address token,
-        address stock,
-        uint256 rawAmount,
-        bool autoForward
-    ) external {
+    /**
+     * @notice Deposits creator fees for `token` from `msg.sender`.
+     */
+    function depositFee(address token, address stock, uint256 rawAmount, bool autoForward) external {
         depositFeeFor(token, stock, msg.sender, rawAmount, autoForward);
     }
 
+    /**
+     * @notice Claims pending buffered creator B20 stock fees (permissionless when targeting `DEAD_ADDRESS`).
+     */
     function claimFees(address token, address stock) external nonReentrant returns (uint256 claimedRaw) {
         address recipient = feeRecipients[token];
 
@@ -285,11 +291,7 @@ contract BulldotFeeVault {
      * @notice Settles pending Community Stock Treasury B20 fee allocations to the configured
      *         treasury address (permissionless when targeting DEAD_ADDRESS / burn vault).
      */
-    function settleTreasuryAllocation(address token, address stock)
-        external
-        nonReentrant
-        returns (uint256 settledRaw)
-    {
+    function settleTreasuryAllocation(address token, address stock) external nonReentrant returns (uint256 settledRaw) {
         address treasuryAddr = treasuryAddresses[token];
         if (treasuryAddr == address(0)) revert ZeroAddress();
         if (treasuryAddr != DEAD_ADDRESS) {
@@ -319,10 +321,7 @@ contract BulldotFeeVault {
     /**
      * @notice Allows anyone to deposit B20 stock directly into a token's public Stock Treasury ledger.
      */
-    function contributeToStockTreasury(address token, address stock, uint256 rawAmount)
-        external
-        nonReentrant
-    {
+    function contributeToStockTreasury(address token, address stock, uint256 rawAmount) external nonReentrant {
         if (rawAmount == 0) revert ZeroAmount();
         if (token == address(0) || stock == address(0)) revert ZeroAddress();
 
@@ -347,6 +346,9 @@ contract BulldotFeeVault {
         emit TreasuryStockSettled(token, stock, treasuryAddr, msg.sender, rawAmount, shareAmount);
     }
 
+    /**
+     * @notice Returns cumulative and pending B20 creator fee metrics for `token` paired with `stock`.
+     */
     function getFeeMetrics(address token, address stock)
         external
         view
@@ -370,6 +372,9 @@ contract BulldotFeeVault {
         }
     }
 
+    /**
+     * @notice Returns full public Community Stock Treasury configuration and contribution metrics for `token`.
+     */
     function getCommunityTreasuryMetrics(address token, address stock)
         external
         view

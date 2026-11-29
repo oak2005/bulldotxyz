@@ -43,7 +43,7 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     int24 internal constant TICK_LOWER = -887220;
     int24 internal constant TICK_UPPER = 887220;
     uint16 public constant MAX_CREATOR_FEE_BPS = 250; // Max 2.5%
-    uint24 public constant DEFAULT_POOL_FEE = 3000;    // 0.30% Uniswap v4 standard tier
+    uint24 public constant DEFAULT_POOL_FEE = 3000; // 0.30% Uniswap v4 standard tier
     int24 public constant DEFAULT_TICK_SPACING = 60;
     address public constant PERMANENT_DEAD = address(0x000000000000000000000000000000000000dEaD);
     address public constant TESTNET_TREASURY_RECIPIENT = 0xc96147c68ca8e153e70B3bC4745b8d974bDd212A;
@@ -85,6 +85,9 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
 
     uint256 private _unlockContext;
 
+    /**
+     * @notice Returns total number of tokens launched via this factory.
+     */
     function allTokensCount() external view override returns (uint256) {
         return allLaunchedTokens.length;
     }
@@ -176,11 +179,7 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         if (params.feeRecipient == address(0)) revert ZeroAddress();
 
         // 2. Pull B20 token deposit from creator
-        bool pullSuccess = IB20Stock(params.b20Stock).transferFrom(
-            msg.sender,
-            address(this),
-            params.b20Amount
-        );
+        bool pullSuccess = IB20Stock(params.b20Stock).transferFrom(msg.sender, address(this), params.b20Amount);
         if (!pullSuccess) revert TransferFailed();
 
         // 3. Deploy fixed-supply BulldotToken (1 Billion supply minted 100% to this factory)
@@ -201,7 +200,8 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         if (creatorFee > 0) {
             if (feeVault != address(0)) {
                 IB20Stock(params.b20Stock).approve(feeVault, creatorFee);
-                try BulldotFeeVault(feeVault).depositFee(tokenAddr, params.b20Stock, creatorFee, true) {} catch {
+                try BulldotFeeVault(feeVault).depositFee(tokenAddr, params.b20Stock, creatorFee, true) {}
+                catch {
                     bool feeSuccess = IB20Stock(params.b20Stock).transfer(params.feeRecipient, creatorFee);
                     if (!feeSuccess) revert TransferFailed();
                 }
@@ -242,38 +242,8 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
 
         poolId = key.toId();
 
-        // 6. Calculate initial sqrtPriceX96
-        uint160 sqrtPriceX96 = BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);
-
-        // 7. Initialize Uniswap v4 Pool
-        IPoolManager(poolManager).initialize(key, sqrtPriceX96);
-
-        // 8. Lock 100% full-range LP directly inside PoolManager (no withdrawal path exists)
-        uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
-        _unlockContext = 1;
-        IPoolManager(poolManager).unlock(
-            abi.encode(
-                InstantPoolLockData({
-                    key: key,
-                    liquidityDelta: liquidityDelta,
-                    salt: bytes32(uint256(uint160(tokenAddr))),
-                    maxAmount0: amount0,
-                    maxAmount1: amount1
-                })
-            )
-        );
-        _unlockContext = 0;
-
-        // Safely forward rounding dust (< 0.1%) to 0x...dEaD; if B20 policy blocks 0x...dEaD,
-        // dust remains permanently stranded inside this Factory (which holds zero withdraw hooks).
-        uint256 leftoverToken = token.balanceOf(address(this));
-        if (leftoverToken > 0) {
-            try token.transfer(PERMANENT_DEAD, leftoverToken) {} catch {}
-        }
-        uint256 leftoverB20 = IB20Stock(params.b20Stock).balanceOf(address(this));
-        if (leftoverB20 > 0) {
-            try IB20Stock(params.b20Stock).transfer(PERMANENT_DEAD, leftoverB20) {} catch {}
-        }
+        // 6-8. Initialize Uniswap v4 pool, permanently lock full-range LP, and sweep rounding dust
+        uint160 sqrtPriceX96 = _initLockAndSweepInstantPool(key, amount0, amount1, tokenAddr, params.b20Stock);
 
         // 9. Emit indexing event
         emit InstantPoolLaunched(
@@ -312,11 +282,10 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         return _createBondingCurve(params, treasuryAddress, treasuryShareBps);
     }
 
-    function _createBondingCurve(
-        BondingCurveParams calldata params,
-        address treasuryAddress,
-        uint16 treasuryShareBps
-    ) internal returns (address tokenAddr, address curveAddr) {
+    function _createBondingCurve(BondingCurveParams calldata params, address treasuryAddress, uint16 treasuryShareBps)
+        internal
+        returns (address tokenAddr, address curveAddr)
+    {
         // 1. Validation
         if (!isVerifiedB20Stock(params.b20Stock)) revert StockNotVerified();
         if (params.creatorFeeBps > MAX_CREATOR_FEE_BPS) revert CreatorFeeExceedsLimit();
@@ -347,23 +316,24 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         uint256 targetShares = stockCfg.configured ? stockCfg.targetShares : DEFAULT_TARGET_SHARES;
 
         // 5. Deploy BulldotBondingCurve via stateless deployer helper
-        curveAddr = BulldotCurveDeployer(curveDeployer).deployCurve(
-            BulldotCurveDeployer.CurveParams({
-                token: tokenAddr,
-                b20Stock: params.b20Stock,
-                creator: msg.sender,
-                feeRecipient: params.feeRecipient,
-                protocolFeeRecipient: protocolFeeRecipient,
-                feeVault: feeVault,
-                creatorFeeBps: params.creatorFeeBps,
-                protocolFeeBps: protocolFeeBps,
-                initialVirtualShares: initVirtualShares,
-                targetShares: targetShares,
-                maxWalletBps: params.maxWalletBps,
-                poolManager: poolManager,
-                positionManager: positionManager
-            })
-        );
+        curveAddr = BulldotCurveDeployer(curveDeployer)
+            .deployCurve(
+                BulldotCurveDeployer.CurveParams({
+                    token: tokenAddr,
+                    b20Stock: params.b20Stock,
+                    creator: msg.sender,
+                    feeRecipient: params.feeRecipient,
+                    protocolFeeRecipient: protocolFeeRecipient,
+                    feeVault: feeVault,
+                    creatorFeeBps: params.creatorFeeBps,
+                    protocolFeeBps: protocolFeeBps,
+                    initialVirtualShares: initVirtualShares,
+                    targetShares: targetShares,
+                    maxWalletBps: params.maxWalletBps,
+                    poolManager: poolManager,
+                    positionManager: positionManager
+                })
+            );
         isDeployedCurve[curveAddr] = true;
         tokenToCurve[tokenAddr] = curveAddr;
 
@@ -384,23 +354,27 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         );
     }
 
-    function setStockCurveConfig(
-        address b20Stock,
-        uint256 initialVirtualShares,
-        uint256 targetShares
-    ) external override onlyOwner {
+    /**
+     * @notice Sets per-stock initial virtual shares and graduation target shares (owner only).
+     */
+    function setStockCurveConfig(address b20Stock, uint256 initialVirtualShares, uint256 targetShares)
+        external
+        override
+        onlyOwner
+    {
         if (b20Stock == address(0)) revert ZeroAddress();
         if (initialVirtualShares == 0 || targetShares == 0) revert InvalidCurveConfig();
         if (TOTAL_CURVE_TOKENS * (initialVirtualShares + targetShares) < VIRTUAL_TOKENS * targetShares) {
             revert InvalidCurveConfig();
         }
         stockCurveConfigs[b20Stock] = StockCurveConfig({
-            initialVirtualShares: initialVirtualShares,
-            targetShares: targetShares,
-            configured: true
+            initialVirtualShares: initialVirtualShares, targetShares: targetShares, configured: true
         });
     }
 
+    /**
+     * @notice Returns active initial virtual shares, target shares, and custom flag for `b20Stock`.
+     */
     function getStockCurveConfig(address b20Stock)
         external
         view
@@ -418,20 +392,62 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         return new BulldotToken(name, symbol, address(this));
     }
 
+    function _initLockAndSweepInstantPool(
+        PoolKey memory key,
+        uint256 amount0,
+        uint256 amount1,
+        address tokenAddr,
+        address b20Stock
+    ) internal returns (uint160 sqrtPriceX96) {
+        sqrtPriceX96 = BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);
+        IPoolManager(poolManager).initialize(key, sqrtPriceX96);
+
+        uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
+        _unlockContext = 1;
+        IPoolManager(poolManager)
+            .unlock(
+                abi.encode(
+                    InstantPoolLockData({
+                        key: key,
+                        liquidityDelta: liquidityDelta,
+                        salt: bytes32(uint256(uint160(tokenAddr))),
+                        maxAmount0: amount0,
+                        maxAmount1: amount1
+                    })
+                )
+            );
+        _unlockContext = 0;
+
+        // Safely forward rounding dust (< 0.1%) to 0x...dEaD; if B20 policy blocks 0x...dEaD,
+        // dust remains permanently stranded inside this Factory (which holds zero withdraw hooks).
+        uint256 leftoverToken = BulldotToken(tokenAddr).balanceOf(address(this));
+        if (leftoverToken > 0) {
+            try BulldotToken(tokenAddr).transfer(PERMANENT_DEAD, leftoverToken) {} catch {}
+        }
+        uint256 leftoverB20 = IB20Stock(b20Stock).balanceOf(address(this));
+        if (leftoverB20 > 0) {
+            try IB20Stock(b20Stock).transfer(PERMANENT_DEAD, leftoverB20) {} catch {}
+        }
+    }
+
+    /**
+     * @notice Uniswap v4 unlock callback settling full-range initial liquidity during instant pool creation.
+     */
     function unlockCallback(bytes calldata rawData) external override returns (bytes memory) {
         if (msg.sender != poolManager || _unlockContext != 1) revert Unauthorized();
 
         InstantPoolLockData memory data = abi.decode(rawData, (InstantPoolLockData));
-        (int256 callerDelta, ) = IPoolManager(poolManager).modifyLiquidity(
-            data.key,
-            IPoolManager.ModifyLiquidityParams({
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidityDelta: int256(uint256(data.liquidityDelta)),
-                salt: data.salt
-            }),
-            ""
-        );
+        (int256 callerDelta,) = IPoolManager(poolManager)
+            .modifyLiquidity(
+                data.key,
+                IPoolManager.ModifyLiquidityParams({
+                    tickLower: TICK_LOWER,
+                    tickUpper: TICK_UPPER,
+                    liquidityDelta: int256(uint256(data.liquidityDelta)),
+                    salt: data.salt
+                }),
+                ""
+            );
 
         int128 d0 = int128(callerDelta >> 128);
         int128 d1 = int128(callerDelta);
@@ -454,46 +470,70 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         return abi.encode(used0, used1);
     }
 
+    /**
+     * @notice Computes initial Uniswap v4 `sqrtPriceX96` ratio from sorted reserve amounts.
+     */
     function calculateSqrtPriceX96(uint256 amount0, uint256 amount1) public pure returns (uint160) {
         return BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);
     }
 
     // --- Minimal Admin Functions ---
 
+    /**
+     * @notice Updates external B20 stock registry contract (owner only).
+     */
     function setB20Registry(address newRegistry) external override onlyOwner {
         emit B20RegistryUpdated(b20Registry, newRegistry);
         b20Registry = newRegistry;
     }
 
+    /**
+     * @notice Adds or removes a stock address on the local allowlist (owner only).
+     */
     function setB20StockVerification(address stock, bool isVerified) external override onlyOwner {
         if (stock == address(0)) revert ZeroAddress();
         isVerifiedB20StockMapping[stock] = isVerified;
         emit B20StockVerificationUpdated(stock, isVerified);
     }
 
+    /**
+     * @notice Updates protocol treasury fee recipient (owner only).
+     */
     function setProtocolFeeRecipient(address newRecipient) external override onlyOwner {
         if (newRecipient == address(0)) revert ZeroAddress();
         emit ProtocolFeeRecipientUpdated(protocolFeeRecipient, newRecipient);
         protocolFeeRecipient = newRecipient;
     }
 
+    /**
+     * @notice Updates protocol treasury fee rate up to `MAX_PROTOCOL_FEE_BPS` (owner only).
+     */
     function setProtocolFeeBps(uint16 newFeeBps) external override onlyOwner {
         if (newFeeBps > MAX_PROTOCOL_FEE_BPS) revert ProtocolFeeExceedsLimit();
         emit ProtocolFeeBpsUpdated(protocolFeeBps, newFeeBps);
         protocolFeeBps = newFeeBps;
     }
 
+    /**
+     * @notice Transfers factory admin ownership to a non-zero address (owner only).
+     */
     function transferOwnership(address newOwner) external onlyOwner {
         if (newOwner == address(0)) revert ZeroAddress();
         emit OwnershipTransferred(owner, newOwner);
         owner = newOwner;
     }
 
+    /**
+     * @notice Permanently renounces factory admin ownership.
+     */
     function renounceOwnership() external override onlyOwner {
         emit OwnershipTransferred(owner, address(0));
         owner = address(0);
     }
 
+    /**
+     * @notice Alias returning total number of tokens launched via this factory.
+     */
     function totalLaunchedTokens() external view returns (uint256) {
         return allLaunchedTokens.length;
     }

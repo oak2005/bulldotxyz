@@ -43,11 +43,7 @@ contract MockEquityPriceFeed is IAggregatorV3Minimal {
         totalReturnAnswer = initialPriceUsd8;
         isMarketOpen = initialMarketOpen;
         lastUpdatedAt = block.timestamp;
-        _rounds[1] = Round({
-            answer: initialPriceUsd8,
-            startedAt: block.timestamp,
-            updatedAt: block.timestamp
-        });
+        _rounds[1] = Round({answer: initialPriceUsd8, startedAt: block.timestamp, updatedAt: block.timestamp});
     }
 
     modifier onlyOwner() {
@@ -65,11 +61,7 @@ contract MockEquityPriceFeed is IAggregatorV3Minimal {
         spotAnswer = newSpotUsd8;
         totalReturnAnswer = newTotalReturnUsd8;
         lastUpdatedAt = block.timestamp;
-        _rounds[latestRoundId] = Round({
-            answer: newSpotUsd8,
-            startedAt: block.timestamp,
-            updatedAt: block.timestamp
-        });
+        _rounds[latestRoundId] = Round({answer: newSpotUsd8, startedAt: block.timestamp, updatedAt: block.timestamp});
         emit AnswerUpdated(newSpotUsd8, latestRoundId, block.timestamp);
         emit TotalReturnUpdated(newSpotUsd8, newTotalReturnUsd8, block.timestamp);
     }
@@ -83,13 +75,7 @@ contract MockEquityPriceFeed is IAggregatorV3Minimal {
         external
         view
         override
-        returns (
-            uint80 roundId,
-            int256 answer,
-            uint256 startedAt,
-            uint256 updatedAt,
-            uint80 answeredInRound
-        )
+        returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)
     {
         Round memory r = _rounds[_roundId];
         if (r.updatedAt == 0) revert RoundNotComplete();
@@ -100,13 +86,7 @@ contract MockEquityPriceFeed is IAggregatorV3Minimal {
         external
         view
         override
-        returns (
-            uint80 roundId,
-            int256 answer,
-            uint256 startedAt,
-            uint256 updatedAt,
-            uint80 answeredInRound
-        )
+        returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)
     {
         Round memory r = _rounds[latestRoundId];
         return (latestRoundId, r.answer, r.startedAt, r.updatedAt, latestRoundId);

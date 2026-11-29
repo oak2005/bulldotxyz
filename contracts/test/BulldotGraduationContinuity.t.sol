@@ -53,13 +53,7 @@ contract BulldotGraduationContinuityTest is Test {
         stocks[3] = address(bTSLA);
 
         factory = new BulldotFactory(
-            address(poolManager),
-            address(0),
-            owner,
-            address(feeVault),
-            address(0),
-            address(curveDeployer),
-            stocks
+            address(poolManager), address(0), owner, address(feeVault), address(0), address(curveDeployer), stocks
         );
         feeVault.setFactory(address(factory));
         router = new BulldotRouter(address(factory), address(poolManager));
@@ -71,10 +65,7 @@ contract BulldotGraduationContinuityTest is Test {
         vm.stopPrank();
     }
 
-    function _curveSpotB20PerTokenX36(
-        BulldotBondingCurve curve,
-        MockB20Stock stock
-    ) internal view returns (uint256) {
+    function _curveSpotB20PerTokenX36(BulldotBondingCurve curve, MockB20Stock stock) internal view returns (uint256) {
         uint256 rawVirtualB20 = stock.sharesToTokens(curve.virtualSharesReserve());
         uint256 vTokens = curve.virtualTokenReserve();
         return BulldotV4Math.mulDiv(rawVirtualB20, 1e36, vTokens);
@@ -95,11 +86,10 @@ contract BulldotGraduationContinuityTest is Test {
         }
     }
 
-    function _launchAndGraduate(
-        MockB20Stock stock,
-        string memory name,
-        string memory symbol
-    ) internal returns (address tokenAddr, BulldotBondingCurve curve) {
+    function _launchAndGraduate(MockB20Stock stock, string memory name, string memory symbol)
+        internal
+        returns (address tokenAddr, BulldotBondingCurve curve)
+    {
         vm.prank(creator);
         address curveAddr;
         (tokenAddr, curveAddr) = factory.createBondingCurve(
@@ -126,11 +116,7 @@ contract BulldotGraduationContinuityTest is Test {
         assertEq(stock.balanceOf(curveAddr), 0, "No leftover curve B20");
     }
 
-    function _assertContinuityWithin01Percent(
-        MockB20Stock stock,
-        string memory name,
-        string memory symbol
-    ) internal {
+    function _assertContinuityWithin01Percent(MockB20Stock stock, string memory name, string memory symbol) internal {
         (address tokenAddr, BulldotBondingCurve curve) = _launchAndGraduate(stock, name, symbol);
         uint256 curveSpot = _curveSpotB20PerTokenX36(curve, stock);
         uint256 poolSpot = _poolSpotB20PerTokenX36(tokenAddr, address(stock));
@@ -277,8 +263,7 @@ contract BulldotGraduationContinuityTest is Test {
         uint256 lastBuyerGrossB20 = lastB20Before - bCOIN.balanceOf(lastBuyer);
         assertTrue(curve.isGraduated());
 
-        uint256 lastBuyerNetB20 =
-            lastBuyerGrossB20 - ((lastBuyerGrossB20 * 100) / 10_000);
+        uint256 lastBuyerNetB20 = lastBuyerGrossB20 - ((lastBuyerGrossB20 * 100) / 10_000);
         // Normalized tokens per 1e18 net B20 received by the last curve buyer
         uint256 lastBuyerTokensPerShare = BulldotV4Math.mulDiv(lastBuyerTokens, 1e18, lastBuyerNetB20);
 

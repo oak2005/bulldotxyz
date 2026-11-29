@@ -9,11 +9,11 @@ pragma solidity 0.8.26;
  */
 interface IB20Registry {
     struct StockMetadata {
-        string ticker;             // Underlying equity symbol (e.g. "COIN", "NVDA", "AAPL")
-        string cusip;              // Standard asset identifier
-        address tokenAddress;      // The B20 ERC-20 contract on Base
-        address oracleFeed;        // Chainlink or Coinbase price/multiplier oracle
-        bool isVerified;           // Active status in the official registry
+        string ticker; // Underlying equity symbol (e.g. "COIN", "NVDA", "AAPL")
+        string cusip; // Standard asset identifier
+        address tokenAddress; // The B20 ERC-20 contract on Base
+        address oracleFeed; // Chainlink or Coinbase price/multiplier oracle
+        bool isVerified; // Active status in the official registry
     }
 
     event StockRegistered(address indexed token, string ticker, address oracleFeed);

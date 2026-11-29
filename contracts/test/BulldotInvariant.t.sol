@@ -55,7 +55,7 @@ contract BulldotCurveHandler is Test {
         if (bal < 1e15) return;
         uint256 bps = bound(uint256(pctBps), 100, 10_000);
         uint256 sellAmt = (bal * bps) / 10_000;
-        (uint256 expectedOut, ) = curve.getAmountOutForSell(sellAmt);
+        (uint256 expectedOut,) = curve.getAmountOutForSell(sellAmt);
         if (expectedOut == 0) return;
 
         vm.prank(actor);
@@ -94,7 +94,7 @@ contract BulldotInvariantTest is StdInvariant, Test {
             address(0xCAFE),
             address(feeVault),
             100, // 1% creator fee
-            10,  // 0.1% protocol fee
+            10, // 0.1% protocol fee
             30 * 1e18,
             50 * 1e18,
             0,
@@ -112,11 +112,9 @@ contract BulldotInvariantTest is StdInvariant, Test {
     // FUZZ TESTS: CURVE MATH, ROUNDING, MULTIPLIERS & GRADUATION THRESHOLDS
     // =========================================================================
 
-    function testFuzz_BuyAndImmediateSellNeverProfits(
-        uint96 buyAmount,
-        uint64 multiplierSeed,
-        uint16 creatorBpsSeed
-    ) public {
+    function testFuzz_BuyAndImmediateSellNeverProfits(uint96 buyAmount, uint64 multiplierSeed, uint16 creatorBpsSeed)
+        public
+    {
         uint256 buyB20 = bound(uint256(buyAmount), 1e15, 25 * 1e18);
         uint256 mult = bound(uint256(multiplierSeed), 5e17, 10 * 1e18);
         uint256 creatorBps = bound(uint256(creatorBpsSeed), 0, 250);
@@ -151,7 +149,7 @@ contract BulldotInvariantTest is StdInvariant, Test {
 
         uint256 tokensBought = c.buy(buyB20, 0, alice);
         if (!c.isGraduated() && tokensBought > 0) {
-            (uint256 expectedSellOut, ) = c.getAmountOutForSell(tokensBought);
+            (uint256 expectedSellOut,) = c.getAmountOutForSell(tokensBought);
             if (expectedSellOut > 0) {
                 c.sell(tokensBought, 0, alice);
                 uint256 afterBal = s.balanceOf(alice);
@@ -211,10 +209,7 @@ contract BulldotInvariantTest is StdInvariant, Test {
         }
     }
 
-    function testFuzz_PerStockThresholdAlwaysPreservesMigrationReserve(
-        uint64 initSeed,
-        uint64 targetSeed
-    ) public {
+    function testFuzz_PerStockThresholdAlwaysPreservesMigrationReserve(uint64 initSeed, uint64 targetSeed) public {
         uint256 initShares = bound(uint256(initSeed), 5e18, 200 * 1e18);
         // Max mathematically valid target shares preserving 200M migration reserve:
         // 800M * (init + target) >= 1073M * target => target <= (800 * init) / 273
@@ -270,10 +265,7 @@ contract BulldotInvariantTest is StdInvariant, Test {
                 curve.MIGRATION_TOKENS(),
                 "Pre-graduation curve must always hold >= 200M LP tokens"
             );
-            assertEq(
-                curve.virtualTokenReserve() - curve.VIRTUAL_TOKENS() * 0,
-                curve.virtualTokenReserve()
-            );
+            assertEq(curve.virtualTokenReserve() - curve.VIRTUAL_TOKENS() * 0, curve.virtualTokenReserve());
         } else {
             assertEq(token.balanceOf(address(curve)), 0, "Graduated curve must hold zero leftover tokens");
             assertEq(stock.balanceOf(address(curve)), 0, "Graduated curve must hold zero leftover B20");
@@ -286,12 +278,9 @@ contract BulldotInvariantTest is StdInvariant, Test {
     }
 
     function invariant_TokenSupplyConservation() public view {
-        uint256 held = token.balanceOf(address(curve))
-            + token.balanceOf(handler.actors(0))
-            + token.balanceOf(handler.actors(1))
-            + token.balanceOf(handler.actors(2))
-            + token.balanceOf(address(poolManager))
-            + token.balanceOf(DEAD);
+        uint256 held = token.balanceOf(address(curve)) + token.balanceOf(handler.actors(0))
+            + token.balanceOf(handler.actors(1)) + token.balanceOf(handler.actors(2))
+            + token.balanceOf(address(poolManager)) + token.balanceOf(DEAD);
         assertEq(held, token.totalSupply(), "Fixed 1B token supply must be 100% conserved");
     }
 }
