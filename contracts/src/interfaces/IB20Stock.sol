@@ -26,4 +26,5 @@ interface IB20Stock {
     function multiplier() external view returns (uint256);
     function sharesToTokens(uint256 shares) external view returns (uint256 tokens);
     function tokensToShares(uint256 tokens) external view returns (uint256 shares);
+    function isAuthorized(address account) external view returns (bool);
 }

@@ -29,7 +29,13 @@ interface IBulldotFactory {
         address b20Stock;
         address feeRecipient;
         uint16 creatorFeeBps; // Max 250 bps (2.5%)
-        uint16 maxWalletBps;  // Anti-dump option (e.g. 200 = 2% max holding, 0 = disabled)
+        uint16 maxWalletBps;  // Optional per-wallet balance speed bump during curve phase (0 = disabled)
+    }
+
+    struct StockCurveConfig {
+        uint256 initialVirtualShares;
+        uint256 targetShares;
+        bool configured;
     }
 
     event InstantPoolLaunched(
@@ -86,11 +92,21 @@ interface IBulldotFactory {
     function isOfficialLaunch(address token) external view returns (bool);
     function tokenToCurve(address token) external view returns (address);
     function tokenToStock(address token) external view returns (address);
+    function getStockCurveConfig(address b20Stock)
+        external
+        view
+        returns (uint256 initialVirtualShares, uint256 targetShares, bool configured);
     function allTokensCount() external view returns (uint256);
     function owner() external view returns (address);
 
     function createInstantPool(InstantPoolParams calldata params) external returns (address token, PoolId poolId);
     function createBondingCurve(BondingCurveParams calldata params) external returns (address token, address curve);
+    function createBondingCurveWithTreasury(
+        BondingCurveParams calldata params,
+        address treasuryAddress,
+        uint16 treasuryShareBps
+    ) external returns (address token, address curve);
+    function setStockCurveConfig(address b20Stock, uint256 initialVirtualShares, uint256 targetShares) external;
     function setB20Registry(address registry) external;
     function setB20StockVerification(address stock, bool isVerified) external;
     function setProtocolFeeRecipient(address newRecipient) external;

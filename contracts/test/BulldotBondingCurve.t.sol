@@ -39,6 +39,7 @@ contract BulldotBondingCurveTest is Test {
             address(feeVault),
             CREATOR_FEE_BPS,
             PROTOCOL_FEE_BPS,
+            30 * 1e18,
             TARGET_SHARES,
             0, // Default no max wallet cap
             address(0),
@@ -162,6 +163,7 @@ contract BulldotBondingCurveTest is Test {
             address(feeVault),
             CREATOR_FEE_BPS,
             PROTOCOL_FEE_BPS,
+            30 * 1e18,
             TARGET_SHARES,
             200, // 2% max wallet cap
             address(0),
@@ -198,6 +200,7 @@ contract BulldotBondingCurveTest is Test {
             address(feeVault),
             CREATOR_FEE_BPS,
             11, // 11 bps (0.11%) exceeds 10 bps (0.10%) hard cap
+            30 * 1e18,
             TARGET_SHARES,
             0,
             address(0),

@@ -72,6 +72,17 @@ contract BulldotRouter is IUnlockCallback {
         bool configured;
     }
 
+    struct FeeQuoteBreakdown {
+        uint256 amountOut;
+        uint256 intermediateStockOut;
+        uint256 creatorFeeB20;
+        uint256 protocolFeeB20;
+        uint256 poolFeeB20;
+        uint256 ethHopFeeB20;
+        uint256 totalFeeB20;
+        uint256 priceImpactBps;
+    }
+
     event EthToTokenSwapped(
         address indexed sender,
         address indexed recipient,
@@ -161,6 +172,30 @@ contract BulldotRouter is IUnlockCallback {
         });
     }
 
+    function _readPoolVirtualReserves(PoolKey memory key)
+        internal
+        view
+        returns (
+            uint160 sqrtPriceX96,
+            uint128 liquidity,
+            uint256 r0,
+            uint256 r1
+        )
+    {
+        PoolId id = key.toId();
+        bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(id), POOLS_SLOT));
+
+        bytes32 slot0 = IPoolManager(poolManager).extsload(stateSlot);
+        sqrtPriceX96 = uint160(uint256(slot0));
+        if (sqrtPriceX96 == 0) return (0, 0, 0, 0);
+
+        bytes32 liqRaw = IPoolManager(poolManager).extsload(bytes32(uint256(stateSlot) + 3));
+        liquidity = uint128(uint256(liqRaw));
+        if (liquidity == 0) return (sqrtPriceX96, 0, 0, 0);
+
+        (r0, r1) = BulldotV4Math.computeVirtualReserves(sqrtPriceX96, liquidity);
+    }
+
     /**
      * @notice Reads live sqrtPriceX96, active liquidity, and derived virtual reserves for an ETH/B20 pool.
      */
@@ -174,20 +209,7 @@ contract BulldotRouter is IUnlockCallback {
             uint256 virtualStock
         )
     {
-        PoolKey memory key = getEthStockPoolKey(b20Stock);
-        PoolId id = key.toId();
-        bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(id), POOLS_SLOT));
-
-        bytes32 slot0 = IPoolManager(poolManager).extsload(stateSlot);
-        sqrtPriceX96 = uint160(uint256(slot0));
-        if (sqrtPriceX96 == 0) return (0, 0, 0, 0);
-
-        bytes32 liqRaw = IPoolManager(poolManager).extsload(bytes32(uint256(stateSlot) + 3));
-        liquidity = uint128(uint256(liqRaw));
-        if (liquidity == 0) return (sqrtPriceX96, 0, 0, 0);
-
-        virtualEth = BulldotV4Math.mulDiv(uint256(liquidity), 1 << 96, uint256(sqrtPriceX96));
-        virtualStock = BulldotV4Math.mulDiv(uint256(liquidity), uint256(sqrtPriceX96), 1 << 96);
+        return _readPoolVirtualReserves(getEthStockPoolKey(b20Stock));
     }
 
     /**
@@ -207,27 +229,16 @@ contract BulldotRouter is IUnlockCallback {
             return (0, 0, 0, 0);
         }
         bool tokenIs0 = token < b20Stock;
-        PoolKey memory key = PoolKey({
-            currency0: tokenIs0 ? token : b20Stock,
-            currency1: tokenIs0 ? b20Stock : token,
-            fee: DEFAULT_POOL_FEE,
-            tickSpacing: DEFAULT_TICK_SPACING,
-            hooks: address(0)
-        });
-        PoolId id = key.toId();
-        bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(id), POOLS_SLOT));
-
-        bytes32 slot0 = IPoolManager(poolManager).extsload(stateSlot);
-        sqrtPriceX96 = uint160(uint256(slot0));
-        if (sqrtPriceX96 == 0) return (0, 0, 0, 0);
-
-        bytes32 liqRaw = IPoolManager(poolManager).extsload(bytes32(uint256(stateSlot) + 3));
-        liquidity = uint128(uint256(liqRaw));
-        if (liquidity == 0) return (sqrtPriceX96, 0, 0, 0);
-
-        (uint256 r0, uint256 r1) = BulldotV4Math.computeVirtualReserves(sqrtPriceX96, liquidity);
-        virtualToken = tokenIs0 ? r0 : r1;
-        virtualStock = tokenIs0 ? r1 : r0;
+        (uint160 sp, uint128 liq, uint256 r0, uint256 r1) = _readPoolVirtualReserves(
+            PoolKey({
+                currency0: tokenIs0 ? token : b20Stock,
+                currency1: tokenIs0 ? b20Stock : token,
+                fee: DEFAULT_POOL_FEE,
+                tickSpacing: DEFAULT_TICK_SPACING,
+                hooks: address(0)
+            })
+        );
+        return (sp, liq, tokenIs0 ? r0 : r1, tokenIs0 ? r1 : r0);
     }
 
     /**
@@ -243,6 +254,90 @@ contract BulldotRouter is IUnlockCallback {
         }
     }
 
+    function _quoteTokenLeg(
+        address tokenOrCurve,
+        address stockOverride,
+        uint256 amountIn,
+        bool isTokenToStock
+    )
+        internal
+        view
+        returns (
+            uint256 amountOut,
+            uint256 creatorFeeB20,
+            uint256 protocolFeeB20,
+            uint256 poolFeeB20,
+            uint256 priceImpactBps
+        )
+    {
+        if (amountIn == 0 || tokenOrCurve == address(0)) return (0, 0, 0, 0, 0);
+        (address curve, address token) = resolveCurve(tokenOrCurve);
+
+        if (curve != address(0) && !IBulldotBondingCurve(curve).isGraduated()) {
+            IBulldotBondingCurve curveContract = IBulldotBondingCurve(curve);
+            address stockAddr = curveContract.b20Stock();
+            uint256 vShares = curveContract.virtualSharesReserve();
+            uint256 vTokens = curveContract.virtualTokenReserve();
+            uint256 cBps = curveContract.creatorFeeBps();
+            uint256 pBps = curveContract.protocolFeeBps();
+
+            uint256 totalFee;
+            if (!isTokenToStock) {
+                (amountOut, , , totalFee) = curveContract.getAmountOutForBuy(amountIn);
+                if (vShares > 0 && vTokens > 0) {
+                    uint256 netIn = amountIn > totalFee ? amountIn - totalFee : 0;
+                    uint256 netShares = netIn;
+                    try IB20Stock(stockAddr).tokensToShares(netIn) returns (uint256 ns) {
+                        netShares = ns;
+                    } catch {}
+                    uint256 spotTokensOut = (netShares * vTokens) / vShares;
+                    if (spotTokensOut > amountOut) {
+                        priceImpactBps = ((spotTokensOut - amountOut) * 10_000) / spotTokensOut;
+                    }
+                }
+            } else {
+                (amountOut, totalFee) = curveContract.getAmountOutForSell(amountIn);
+                if (vShares > 0 && vTokens > 0) {
+                    uint256 spotSharesOut = (amountIn * vTokens > 0) ? (amountIn * vShares) / vTokens : 0;
+                    uint256 spotB20Out = spotSharesOut;
+                    try IB20Stock(stockAddr).sharesToTokens(spotSharesOut) returns (uint256 sr) {
+                        spotB20Out = sr;
+                    } catch {}
+                    uint256 grossB20 = amountOut + totalFee;
+                    if (spotB20Out > grossB20 && spotB20Out > 0) {
+                        priceImpactBps = ((spotB20Out - grossB20) * 10_000) / spotB20Out;
+                    }
+                }
+            }
+
+            if (cBps + pBps > 0 && totalFee > 0) {
+                protocolFeeB20 = (totalFee * pBps) / (cBps + pBps);
+                creatorFeeB20 = totalFee - protocolFeeB20;
+            }
+        } else {
+            address b20Stock = stockOverride != address(0)
+                ? stockOverride
+                : (curve != address(0) ? IBulldotBondingCurve(curve).b20Stock() : factory.tokenToStock(token));
+            if (b20Stock == address(0)) return (0, 0, 0, 0, 0);
+
+            (uint160 sqrtP, uint128 liq, uint256 vToken, uint256 vStock) = getTokenStockReserves(token, b20Stock);
+            if (sqrtP == 0 || liq == 0 || vToken == 0 || vStock == 0) return (0, 0, 0, 0, 0);
+
+            if (!isTokenToStock) {
+                poolFeeB20 = (amountIn * DEFAULT_POOL_FEE) / 1_000_000;
+                uint256 netIn = amountIn - poolFeeB20;
+                amountOut = (vToken * netIn) / (vStock + netIn);
+                priceImpactBps = (netIn * 10_000) / (vStock + netIn);
+            } else {
+                uint256 v4TokenFee = (amountIn * DEFAULT_POOL_FEE) / 1_000_000;
+                uint256 netTokenIn = amountIn - v4TokenFee;
+                amountOut = (vStock * netTokenIn) / (vToken + netTokenIn);
+                poolFeeB20 = (vStock * v4TokenFee) / (vToken + netTokenIn);
+                priceImpactBps = (netTokenIn * 10_000) / (vToken + netTokenIn);
+            }
+        }
+    }
+
     /**
      * @notice Simulates DEX quote for B20 <-> community token.
      */
@@ -250,150 +345,96 @@ contract BulldotRouter is IUnlockCallback {
         address tokenOrCurve,
         uint256 amountIn,
         bool isTokenToStock
-    )
-        public
-        view
-        returns (
-            uint256 amountOut,
-            uint256 fee,
-            uint256 priceImpactBps
-        )
-    {
-        if (amountIn == 0 || tokenOrCurve == address(0)) return (0, 0, 0);
-
-        (address curve, address token) = resolveCurve(tokenOrCurve);
-
-        if (curve != address(0) && !IBulldotBondingCurve(curve).isGraduated()) {
-            IBulldotBondingCurve curveContract = IBulldotBondingCurve(curve);
-            uint256 vB20 = curveContract.virtualSharesReserve();
-            uint256 vTokens = curveContract.virtualTokenReserve();
-
-            if (!isTokenToStock) {
-                (uint256 tokensOut, , , uint256 feeCharged) = curveContract.getAmountOutForBuy(amountIn);
-                amountOut = tokensOut;
-                fee = feeCharged;
-
-                if (vB20 > 0 && vTokens > 0) {
-                    uint256 netIn = amountIn > fee ? amountIn - fee : 0;
-                    uint256 spotTokensOut = (netIn * vTokens) / vB20;
-                    if (spotTokensOut > amountOut) {
-                        priceImpactBps = ((spotTokensOut - amountOut) * 10_000) / spotTokensOut;
-                    }
-                }
-            } else {
-                (uint256 b20Out, uint256 feeCharged) = curveContract.getAmountOutForSell(amountIn);
-                amountOut = b20Out;
-                fee = feeCharged;
-
-                if (vB20 > 0 && vTokens > 0) {
-                    uint256 spotB20Out = (amountIn * vB20) / vTokens;
-                    uint256 grossB20 = b20Out + feeCharged;
-                    if (spotB20Out > grossB20) {
-                        priceImpactBps = ((spotB20Out - grossB20) * 10_000) / spotB20Out;
-                    }
-                }
-            }
-        } else {
-            address b20Stock = curve != address(0)
-                ? IBulldotBondingCurve(curve).b20Stock()
-                : factory.tokenToStock(token);
-            if (b20Stock == address(0)) return (0, 0, 0);
-
-            (uint160 sqrtP, uint128 liq, uint256 vToken, uint256 vStock) = getTokenStockReserves(token, b20Stock);
-            if (sqrtP == 0 || liq == 0 || vToken == 0 || vStock == 0) return (0, 0, 0);
-
-            if (!isTokenToStock) {
-                fee = (amountIn * DEFAULT_POOL_FEE) / 1_000_000;
-                uint256 netIn = amountIn - fee;
-                amountOut = (vToken * netIn) / (vStock + netIn);
-                priceImpactBps = (netIn * 10_000) / (vStock + netIn);
-            } else {
-                uint256 v4TokenFee = (amountIn * DEFAULT_POOL_FEE) / 1_000_000;
-                uint256 netTokenIn = amountIn - v4TokenFee;
-                amountOut = (vStock * netTokenIn) / (vToken + netTokenIn);
-                fee = (vStock * v4TokenFee) / (vToken + netTokenIn);
-                priceImpactBps = (netTokenIn * 10_000) / (vToken + netTokenIn);
-            }
-        }
+    ) public view returns (uint256 amountOut, uint256 fee, uint256 priceImpactBps) {
+        uint256 cFee;
+        uint256 pFee;
+        uint256 v4Fee;
+        (amountOut, cFee, pFee, v4Fee, priceImpactBps) = _quoteTokenLeg(tokenOrCurve, address(0), amountIn, isTokenToStock);
+        fee = cFee + pFee + v4Fee;
     }
 
     /**
-     * @notice Simulates full 2-hop quote: Native ETH -> B20 Stock (Uniswap v4) -> Community Token.
+     * @notice Unified pre-trade quote returning itemized creator, protocol, pool, ETH-hop, and total fees.
      */
+    function getDetailedQuote(
+        address tokenOrCurve,
+        address b20Stock,
+        uint256 amountIn,
+        bool isTokenToStock,
+        bool useEthRoute
+    ) public view returns (FeeQuoteBreakdown memory q) {
+        if (amountIn == 0 || tokenOrCurve == address(0)) return q;
+
+        if (!useEthRoute) {
+            (
+                q.amountOut,
+                q.creatorFeeB20,
+                q.protocolFeeB20,
+                q.poolFeeB20,
+                q.priceImpactBps
+            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, isTokenToStock);
+            q.totalFeeB20 = q.creatorFeeB20 + q.protocolFeeB20 + q.poolFeeB20;
+            return q;
+        }
+
+        if (b20Stock == address(0)) return q;
+        (uint160 sqrtP, uint128 liq, uint256 vEth, uint256 vStock) = getEthStockReserves(b20Stock);
+        if (sqrtP == 0 || liq == 0 || vEth == 0 || vStock == 0) return q;
+        PoolKey memory ethKey = getEthStockPoolKey(b20Stock);
+
+        if (!isTokenToStock) {
+            uint256 ethNet = (amountIn * (1_000_000 - ethKey.fee)) / 1_000_000;
+            q.intermediateStockOut = (vStock * ethNet) / (vEth + ethNet);
+            q.ethHopFeeB20 = (vStock * (amountIn - ethNet)) / (vEth + ethNet);
+            uint256 hop1Impact = (ethNet * 10_000) / (vEth + ethNet);
+            uint256 hop2Impact;
+            (
+                q.amountOut,
+                q.creatorFeeB20,
+                q.protocolFeeB20,
+                q.poolFeeB20,
+                hop2Impact
+            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, q.intermediateStockOut, false);
+            q.priceImpactBps = hop1Impact + hop2Impact;
+        } else {
+            uint256 hop1Impact;
+            (
+                q.intermediateStockOut,
+                q.creatorFeeB20,
+                q.protocolFeeB20,
+                q.poolFeeB20,
+                hop1Impact
+            ) = _quoteTokenLeg(tokenOrCurve, b20Stock, amountIn, true);
+            if (q.intermediateStockOut > 0) {
+                uint256 stockNet = (q.intermediateStockOut * (1_000_000 - ethKey.fee)) / 1_000_000;
+                q.amountOut = (vEth * stockNet) / (vStock + stockNet);
+                q.ethHopFeeB20 = q.intermediateStockOut - stockNet;
+                uint256 hop2Impact = (stockNet * 10_000) / (vStock + stockNet);
+                q.priceImpactBps = hop1Impact + hop2Impact;
+            } else {
+                q.priceImpactBps = hop1Impact;
+            }
+        }
+        if (q.priceImpactBps > 10_000) q.priceImpactBps = 10_000;
+        q.totalFeeB20 = q.creatorFeeB20 + q.protocolFeeB20 + q.poolFeeB20 + q.ethHopFeeB20;
+    }
+
     function getQuoteEthToTokens(
         address tokenOrCurve,
         address b20Stock,
         uint256 ethAmountIn
-    )
-        external
-        view
-        returns (
-            uint256 tokensOut,
-            uint256 estimatedStockOut,
-            uint256 totalFeeStock,
-            uint256 priceImpactBps
-        )
-    {
-        if (ethAmountIn == 0 || b20Stock == address(0)) return (0, 0, 0, 0);
-
-        (uint160 sqrtP, uint128 liq, uint256 vEth, uint256 vStock) = getEthStockReserves(b20Stock);
-        if (sqrtP == 0 || liq == 0 || vEth == 0 || vStock == 0) return (0, 0, 0, 0);
-
-        PoolKey memory ethKey = getEthStockPoolKey(b20Stock);
-        uint256 ethNet = (ethAmountIn * (1_000_000 - ethKey.fee)) / 1_000_000;
-        estimatedStockOut = (vStock * ethNet) / (vEth + ethNet);
-
-        uint256 hop1ImpactBps = ((ethNet * 10_000) / (vEth + ethNet));
-        (uint256 outTokens, uint256 feeStock, uint256 hop2ImpactBps) = getQuote(
-            tokenOrCurve,
-            estimatedStockOut,
-            false
-        );
-
-        tokensOut = outTokens;
-        totalFeeStock = feeStock + ((vStock * (ethAmountIn - ethNet)) / (vEth + ethNet));
-        priceImpactBps = hop1ImpactBps + hop2ImpactBps;
-        if (priceImpactBps > 10_000) priceImpactBps = 10_000;
+    ) external view returns (uint256 tokensOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps) {
+        FeeQuoteBreakdown memory q = getDetailedQuote(tokenOrCurve, b20Stock, ethAmountIn, false, true);
+        return (q.amountOut, q.intermediateStockOut, q.totalFeeB20, q.priceImpactBps);
     }
 
-    /**
-     * @notice Simulates full 2-hop quote: Community Token -> B20 Stock -> Native ETH (Uniswap v4).
-     */
     function getQuoteTokensToEth(
         address tokenOrCurve,
         address b20Stock,
         uint256 tokenAmountIn
-    )
-        external
-        view
-        returns (
-            uint256 ethOut,
-            uint256 estimatedStockOut,
-            uint256 totalFeeStock,
-            uint256 priceImpactBps
-        )
-    {
-        if (tokenAmountIn == 0 || b20Stock == address(0)) return (0, 0, 0, 0);
-
-        (uint160 sqrtP, uint128 liq, uint256 vEth, uint256 vStock) = getEthStockReserves(b20Stock);
-        if (sqrtP == 0 || liq == 0 || vEth == 0 || vStock == 0) return (0, 0, 0, 0);
-
-        (uint256 stockOut, uint256 feeStock, uint256 hop1ImpactBps) = getQuote(
-            tokenOrCurve,
-            tokenAmountIn,
-            true
-        );
-        if (stockOut == 0) return (0, 0, feeStock, hop1ImpactBps);
-
-        PoolKey memory ethKey = getEthStockPoolKey(b20Stock);
-        uint256 stockNet = (stockOut * (1_000_000 - ethKey.fee)) / 1_000_000;
-        ethOut = (vEth * stockNet) / (vStock + stockNet);
-
-        uint256 hop2ImpactBps = ((stockNet * 10_000) / (vStock + stockNet));
-        estimatedStockOut = stockOut;
-        totalFeeStock = feeStock + (stockOut - stockNet);
-        priceImpactBps = hop1ImpactBps + hop2ImpactBps;
-        if (priceImpactBps > 10_000) priceImpactBps = 10_000;
+    ) external view returns (uint256 ethOut, uint256 estimatedStockOut, uint256 totalFeeStock, uint256 priceImpactBps) {
+        FeeQuoteBreakdown memory q = getDetailedQuote(tokenOrCurve, b20Stock, tokenAmountIn, true, true);
+        return (q.amountOut, q.intermediateStockOut, q.totalFeeB20, q.priceImpactBps);
     }
 
     /**

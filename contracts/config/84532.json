@@ -1,16 +1,17 @@
 {
   "chainId": 84532,
   "networkName": "base-sepolia",
+  "deploymentBlock": 65112879,
   "uniswapV4": {
     "poolManager": "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408",
     "positionManager": "0x4b2c77d209d3405f41a037ec6c77f7f5b8e2ca80",
     "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
   },
-  "factory": "0xE7bFFa9D74bDA7682958106C3FB7F1877bA8716E",
-  "curveDeployer": "0x63Fa79A5FD2bf6fC53f12689ED82992c4c516Ba0",
-  "router": "0xBffB230B4a28F961B44A71f5791E8A4aE5c6e8fc",
-  "b20Registry": "0x098C0d1E4d7C8713EF1d92B2D3c67Cc923634C87",
-  "feeVault": "0xA323f48B06d0d49d12b156587Dfd3C8A9E224B78",
+  "factory": "0xb76bCd134fCE9Eb35972f44F9AD23e90Dce0259E",
+  "curveDeployer": "0x00899472a8062B59aa285c230f23f4B92022b1E7",
+  "router": "0x93ec33F6d0518230a422e0E86818De5b3f26664B",
+  "b20Registry": "0x72174675b860E412Be29440F60b05281Ca1a9B88",
+  "feeVault": "0x65f7c8446843bda466b13481Ca34BBD1c0d24D1F",
   "protocolFeeRecipient": "0xc96147c68ca8e153e70B3bC4745b8d974bDd212A",
   "protocolFeeBps": 10,
   "maxProtocolFeeBps": 10,
@@ -18,28 +19,32 @@
     {
       "symbol": "bCOIN",
       "name": "Coinbase Tokenized Stock",
-      "address": "0xB91fcC29d586E2F8326d4E956160f3FDf289d1c5",
+      "address": "0x420cd9F34938c5De324829da7Ae40B9EE9DdfbB2",
+      "oracleFeed": "0x89eD3E999dd6727D6182ab2664B4779e8595a2c1",
       "decimals": 18
     },
     {
       "symbol": "bNVDA",
       "name": "Nvidia Tokenized Stock",
-      "address": "0x1ad0e455458a67B91aae2d4C6cc9EF1CCc493EA5",
+      "address": "0x5a9c27171B9Db2c96b3368E0Ee30B815322F9746",
+      "oracleFeed": "0xf8dE91C4f2c9E30CA1a73eE2AfDFFEf6BF6893a8",
       "decimals": 18
     },
     {
       "symbol": "bAAPL",
       "name": "Apple Tokenized Stock",
-      "address": "0xC31f5a66b19EbD0039fd0e3Ad31E6D0c57b017D2",
+      "address": "0x552ddD976dd1017baF43cCf68389a6749a95f338",
+      "oracleFeed": "0xb8e95e1b3c6379659A299EDF88a9fB11e81c76A5",
       "decimals": 18
     },
     {
       "symbol": "bTSLA",
       "name": "Tesla Tokenized Stock",
-      "address": "0xa855bBe14a6b67487717cCB0E0cFa3A0fbEe9007",
+      "address": "0xCD5F17a2B0E3709F0C46F21D57Ef814be48C43E0",
+      "oracleFeed": "0xDCFeEa92B47D75b474650F16DfbC8403F971752C",
       "decimals": 18
     }
   ],
-  "graduationThresholdShares": "50000000000000000000",
+  "graduationThresholdShares": "40000000000000000000",
   "maxCreatorFeeBps": 250
 }

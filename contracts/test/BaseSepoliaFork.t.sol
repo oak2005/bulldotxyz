@@ -300,4 +300,47 @@ contract BaseSepoliaForkTest is Test {
         assertEq(address(router).balance, 0, "Router must hold zero leftover ETH");
         assertEq(bCOIN.balanceOf(address(router)), 0, "Router must hold zero leftover B20");
     }
+
+    function test_ForkBaseSepolia_GraduatedV4PoolAcrossMultiplierChange() public {
+        if (block.chainid != 84532) {
+            console2.log("Not on Base Sepolia fork, skipping v4 multiplier test.");
+            return;
+        }
+
+        BulldotRouter router = new BulldotRouter(address(factory), BASE_SEPOLIA_POOL_MANAGER);
+
+        vm.prank(creator);
+        (address tokenAddr, address curveAddr) = factory.createBondingCurve(
+            IBulldotFactory.BondingCurveParams({
+                name: "Fork Split Token",
+                symbol: "FST",
+                b20Stock: address(bCOIN),
+                feeRecipient: feeRecipient,
+                creatorFeeBps: 100,
+                maxWalletBps: 0
+            })
+        );
+
+        // Graduate directly into real Base Sepolia Uniswap v4 PoolManager
+        vm.startPrank(buyer);
+        bCOIN.approve(address(router), type(uint256).max);
+        router.swapB20ForTokens(curveAddr, address(bCOIN), 60 * 1e18, 0, buyer, block.timestamp + 300);
+        vm.stopPrank();
+        assertTrue(BulldotBondingCurve(curveAddr).isGraduated());
+
+        // Apply post-graduation multiplier change (2x stock split + 250 bps dividend) on real v4 pool
+        bCOIN.simulateStockSplit(2 * 1e18);
+        bCOIN.applyDividendAdjustment(250);
+
+        // Bidirectionally swap across real Base Sepolia PoolManager post-multiplier update
+        vm.prank(buyer);
+        uint256 postTokens = router.swapB20ForTokens(tokenAddr, address(bCOIN), 5 * 1e18, 0, buyer, block.timestamp + 300);
+        assertTrue(postTokens > 0);
+
+        vm.startPrank(buyer);
+        BulldotToken(tokenAddr).approve(address(router), postTokens / 2);
+        uint256 postB20 = router.swapTokensForB20(tokenAddr, address(bCOIN), postTokens / 2, 0, buyer, block.timestamp + 300);
+        vm.stopPrank();
+        assertTrue(postB20 > 0);
+    }
 }

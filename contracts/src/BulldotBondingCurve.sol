@@ -11,29 +11,24 @@ import {PoolKey, PoolId, PoolIdLibrary, IPoolManager, IUnlockCallback} from "./i
 /**
  * @notice SECURITY NOTES:
  * - BulldotBondingCurve is an autonomous, multiplier-aware AMM paired with Coinbase B20 tokenized stocks.
- * - AMM SOLVENCY GUARANTEE:
- *   Virtual reserves are denominated in native traded asset units (raw B20 tokens and Meme tokens)
- *   satisfying (vB20 * vTokens = k). User sell payouts are mathematically bounded by actual contract B20 balance.
- * - ANTI-SNIPER FAIR LAUNCH CAP:
- *   Includes optional `maxWalletTokens` restriction during the bonding curve phase to prevent single wallets
- *   from cornering supply. Automatically deactivates upon Uniswap v4 graduation.
- * - SHARE NORMALIZATION (1 Token != 1 Share):
- *   Graduation threshold (e.g. 50 shares) is denominated in canonical underlying shares via `tokensToShares()`.
- *   When stock splits adjust the multiplier, the target graduation adapts dynamically without distorting AMM pricing.
- * - CAPPED GRADUATION & FAIR FEE REFUND:
- *   If a final trade exceeds the graduation threshold, the excess B20 is refunded upfront, and fees are
- *   strictly assessed only against the consumed capital.
- * - RESILIENT FEE ROUTING:
- *   Creator fees route into BulldotFeeVault. If the fee recipient is unpayable or blocked, fees buffer safely
- *   without bricking the trade.
+ * - CANONICAL SHARE AMM:
+ *   Virtual reserve transitions and graduation caps evaluate deposits in normalized canonical shares
+ *   via `tokensToShares()`, preventing stock splits or frequent dividend multiplier adjustments from
+ *   exhausting curve token reserves. Sell payouts convert AMM shares at live multiplier and remain
+ *   bounded strictly by actual contract B20 balance (`availableB20`).
+ * - OPTIONAL CURVE SPEED BUMP:
+ *   `maxWalletTokens` caps per-recipient balance during the curve phase (automatically inactive after
+ *   Uniswap v4 graduation). Like any per-address balance cap, it adds friction but can be bypassed by
+ *   splitting buys across multiple wallets.
  * - PERMANENT UNISWAP V4 LIQUIDITY LOCK:
- *   Upon graduation, 100% of liquidity is added directly into Uniswap v4 PoolManager with zero withdrawal path,
- *   permanently locking the LP position while forwarding any rounding dust to `0x...dEaD`.
+ *   Upon graduation, 100% of full-range liquidity is locked inside Uniswap v4 `PoolManager` with zero
+ *   withdrawal/collect methods. Any accrued 0.30% LP swap fees remain permanently in `PoolManager`.
+ *   Rounding dust (<0.1%) transfers safely to `0x...dEaD` (or stays stranded in the immutable curve
+ *   if `0x...dEaD` is blocked by B20 transfer policy).
  */
 contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     using PoolIdLibrary for PoolKey;
 
-    // --- Custom Errors ---
     error CurveAlreadyGraduated();
     error CurveNotGraduated();
     error ZeroInput();
@@ -46,9 +41,8 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     error CreatorFeeExceedsLimit();
     error ProtocolFeeExceedsLimit();
 
-    uint256 public constant MAX_PROTOCOL_FEE_BPS = 10; // Max 0.10% (treasury fee can never exceed 0.1%)
+    uint256 public constant MAX_PROTOCOL_FEE_BPS = 10; // Max 0.10%
 
-    // --- Immutables & Config ---
     address public immutable override token;
     address public immutable override b20Stock;
     address public immutable override creator;
@@ -57,40 +51,33 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     address public override feeRecipient;
 
     uint256 public immutable override creatorFeeBps;
-    uint256 public immutable protocolFeeBps;
+    uint256 public immutable override protocolFeeBps;
+    uint256 public immutable override initialVirtualShares;
     uint256 public immutable override targetShares;
     uint256 public immutable override maxWalletTokens;
 
-    // --- Uniswap v4 Constants ---
-    uint160 internal constant MIN_SQRT_RATIO = 4295128739;
-    uint160 internal constant MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342;
     int24 internal constant TICK_LOWER = -887220;
     int24 internal constant TICK_UPPER = 887220;
-    uint24 public constant DEFAULT_POOL_FEE = 3000;                  // 0.30% Uniswap v4 tier
+    uint24 public constant DEFAULT_POOL_FEE = 3000;
     int24 public constant DEFAULT_TICK_SPACING = 60;
     address public constant PERMANENT_DEAD = address(0x000000000000000000000000000000000000dEaD);
 
-    // --- Curve Constants ---
-    uint256 public constant VIRTUAL_B20 = 30 * 1e18;                 // 30 virtual B20
-    uint256 public constant TOTAL_CURVE_TOKENS = 800_000_000 * 1e18; // 800M tokens available to curve
-    uint256 public constant MIGRATION_TOKENS = 200_000_000 * 1e18;   // 200M reserved for Uniswap v4 LP
+    uint256 public constant DEFAULT_VIRTUAL_SHARES = 30 * 1e18;
+    uint256 public constant TOTAL_CURVE_TOKENS = 800_000_000 * 1e18;
+    uint256 public constant MIGRATION_TOKENS = 200_000_000 * 1e18;
     uint256 public constant VIRTUAL_TOKENS = 1_073_000_000 * 1e18;
 
-    // --- State Variables ---
-    uint256 public override virtualSharesReserve; // Virtual B20 reserve (named for interface compatibility)
+    uint256 public override virtualSharesReserve;
     uint256 public override virtualTokenReserve;
     uint256 public totalB20Deposited;
     bool public override isGraduated;
 
-    // Cumulative on-chain fee metrics
     uint256 public totalCreatorFeesCollectedRaw;
     uint256 public totalCreatorFeesCollectedShares;
 
-    // Uniswap v4 Coordinates
     address public immutable poolManager;
     address public immutable positionManager;
 
-    // Reentrancy & Unlock Guard
     uint256 private _status = 1;
     uint256 private _unlockContext;
 
@@ -100,6 +87,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         uint256 maxAmount0;
         uint256 maxAmount1;
     }
+
     modifier nonReentrant() {
         if (_status != 1) revert Reentrancy();
         _status = 2;
@@ -116,6 +104,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         address _feeVault,
         uint256 _creatorFeeBps,
         uint256 _protocolFeeBps,
+        uint256 _initialVirtualShares,
         uint256 _targetShares,
         uint256 _maxWalletBps,
         address _poolManager,
@@ -125,6 +114,13 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (_protocolFeeBps > MAX_PROTOCOL_FEE_BPS) revert ProtocolFeeExceedsLimit();
         if (_b20Stock == address(0) || _creator == address(0)) revert ZeroAddress();
 
+        uint256 resolvedInit = _initialVirtualShares > 0 ? _initialVirtualShares : DEFAULT_VIRTUAL_SHARES;
+        if (_targetShares == 0) revert InvalidCurveConfig();
+        // Guarantee total tokens sold before graduation never exceeds TOTAL_CURVE_TOKENS (800M)
+        if (TOTAL_CURVE_TOKENS * (resolvedInit + _targetShares) < VIRTUAL_TOKENS * _targetShares) {
+            revert InvalidCurveConfig();
+        }
+
         token = _token;
         b20Stock = _b20Stock;
         creator = _creator;
@@ -133,31 +129,60 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         feeVault = BulldotFeeVault(_feeVault);
         creatorFeeBps = _creatorFeeBps;
         protocolFeeBps = _protocolFeeBps;
+        initialVirtualShares = resolvedInit;
         targetShares = _targetShares;
         maxWalletTokens = _maxWalletBps > 0 ? (TOTAL_CURVE_TOKENS * _maxWalletBps) / 10_000 : 0;
 
         poolManager = _poolManager;
         positionManager = _positionManager;
 
-        virtualSharesReserve = VIRTUAL_B20;
+        virtualSharesReserve = resolvedInit;
         virtualTokenReserve = VIRTUAL_TOKENS;
     }
 
-    /**
-     * @notice Canonical shares accumulated towards graduation.
-     */
-    function totalSharesAccumulated() public view override returns (uint256) {
-        if (totalB20Deposited == 0) return 0;
-        try IB20Stock(b20Stock).tokensToShares(totalB20Deposited) returns (uint256 shares) {
-            return shares;
+    function _tokensToShares(uint256 rawAmount) internal view returns (uint256) {
+        if (rawAmount == 0) return 0;
+        try IB20Stock(b20Stock).tokensToShares(rawAmount) returns (uint256 s) {
+            return s;
         } catch {
-            return totalB20Deposited;
+            return rawAmount;
         }
     }
 
+    function _sharesToTokens(uint256 shareAmount) internal view returns (uint256) {
+        if (shareAmount == 0) return 0;
+        try IB20Stock(b20Stock).sharesToTokens(shareAmount) returns (uint256 t) {
+            return t;
+        } catch {
+            return shareAmount;
+        }
+    }
+
+    function _sharesToTokensCeil(uint256 shareAmount) internal view returns (uint256) {
+        if (shareAmount == 0) return 0;
+        try IB20Stock(b20Stock).multiplier() returns (uint256 mult) {
+            if (mult > 0) {
+                return (shareAmount * mult + 1e18 - 1) / 1e18;
+            }
+        } catch {}
+        return _sharesToTokens(shareAmount);
+    }
+
+    function _maxGrossForRemaining(uint256 remainingShares) internal view returns (uint256) {
+        uint256 maxNetB20Allowed = _sharesToTokensCeil(remainingShares);
+        uint256 totalFeeBps = creatorFeeBps + protocolFeeBps;
+        return totalFeeBps < 10_000
+            ? (maxNetB20Allowed * 10_000 + (10_000 - totalFeeBps - 1)) / (10_000 - totalFeeBps)
+            : maxNetB20Allowed;
+    }
+
     /**
-     * @notice Allows creator to update fee recipient or redirect to a stock treasury / DAO.
+     * @notice Canonical shares accumulated toward graduation at live multiplier.
      */
+    function totalSharesAccumulated() public view override returns (uint256) {
+        return _tokensToShares(totalB20Deposited);
+    }
+
     function setFeeRecipient(address newRecipient) external {
         if (msg.sender != creator) revert Reentrancy();
         if (newRecipient == address(0)) revert ZeroAddress();
@@ -168,9 +193,22 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         }
     }
 
-    /**
-     * @notice Simulates buy output and fees without state modification.
-     */
+    function _calcBuyTokensOut(uint256 netShares) internal view returns (uint256 newVirtualShares, uint256 newVirtualTokens, uint256 tokensOut) {
+        uint256 k = virtualSharesReserve * virtualTokenReserve;
+        newVirtualShares = virtualSharesReserve + netShares;
+        // Ceiling division keeps constant-product k monotonic and prevents rounding extraction
+        newVirtualTokens = (k + newVirtualShares - 1) / newVirtualShares;
+        tokensOut = virtualTokenReserve > newVirtualTokens ? virtualTokenReserve - newVirtualTokens : 0;
+    }
+
+    function _calcSellSharesOut(uint256 tokenAmountIn) internal view returns (uint256 newVirtualTokens, uint256 newVirtualShares, uint256 grossShares) {
+        uint256 k = virtualSharesReserve * virtualTokenReserve;
+        newVirtualTokens = virtualTokenReserve + tokenAmountIn;
+        // Ceiling division keeps constant-product k monotonic and prevents rounding extraction
+        newVirtualShares = (k + newVirtualTokens - 1) / newVirtualTokens;
+        grossShares = virtualSharesReserve > newVirtualShares ? virtualSharesReserve - newVirtualShares : 0;
+    }
+
     function getAmountOutForBuy(uint256 b20AmountIn)
         external
         view
@@ -185,39 +223,32 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (isGraduated || b20AmountIn == 0) return (0, 0, 0, 0);
 
         uint256 currentShares = totalSharesAccumulated();
-        uint256 remainingShares = targetShares > currentShares ? targetShares - currentShares : 0;
+        if (currentShares >= targetShares) {
+            return (0, 0, b20AmountIn, 0);
+        }
 
+        uint256 remainingShares = targetShares - currentShares;
         effectiveB20In = b20AmountIn;
 
-        if (remainingShares > 0) {
-            uint256 maxNetB20Allowed = IB20Stock(b20Stock).sharesToTokens(remainingShares);
-            uint256 totalFeeBps = creatorFeeBps + protocolFeeBps;
-            uint256 maxGrossB20 = totalFeeBps < 10_000
-                ? (maxNetB20Allowed * 10_000 + (10_000 - totalFeeBps - 1)) / (10_000 - totalFeeBps)
-                : maxNetB20Allowed;
+        uint256 maxGrossB20 = _maxGrossForRemaining(remainingShares);
 
-            if (b20AmountIn > maxGrossB20) {
-                effectiveB20In = maxGrossB20;
-                refundB20 = b20AmountIn - maxGrossB20;
-            }
+        if (b20AmountIn > maxGrossB20) {
+            effectiveB20In = maxGrossB20;
+            refundB20 = b20AmountIn - maxGrossB20;
         }
 
         uint256 creatorFee = (effectiveB20In * creatorFeeBps) / 10_000;
         uint256 protocolFee = (effectiveB20In * protocolFeeBps) / 10_000;
         fee = creatorFee + protocolFee;
         uint256 netB20 = effectiveB20In - fee;
-
         if (netB20 == 0) return (0, effectiveB20In, refundB20, fee);
 
-        uint256 k = virtualSharesReserve * virtualTokenReserve;
-        uint256 newVirtualB20 = virtualSharesReserve + netB20;
-        uint256 newVirtualTokens = k / newVirtualB20;
-        tokensOut = virtualTokenReserve - newVirtualTokens;
+        uint256 netShares = _tokensToShares(netB20);
+        if (netShares == 0) return (0, effectiveB20In, refundB20, fee);
+
+        (, , tokensOut) = _calcBuyTokensOut(netShares);
     }
 
-    /**
-     * @notice Simulates sell output and fees without state modification.
-     */
     function getAmountOutForSell(uint256 tokenAmountIn)
         external
         view
@@ -226,10 +257,8 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     {
         if (isGraduated || tokenAmountIn == 0) return (0, 0);
 
-        uint256 k = virtualSharesReserve * virtualTokenReserve;
-        uint256 newVirtualTokens = virtualTokenReserve + tokenAmountIn;
-        uint256 newVirtualB20 = k / newVirtualTokens;
-        uint256 grossB20 = virtualSharesReserve - newVirtualB20;
+        (, , uint256 grossShares) = _calcSellSharesOut(tokenAmountIn);
+        uint256 grossB20 = _sharesToTokens(grossShares);
 
         uint256 availableB20 = IB20Stock(b20Stock).balanceOf(address(this));
         if (grossB20 > availableB20) {
@@ -242,9 +271,6 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         b20Out = grossB20 > fee ? grossB20 - fee : 0;
     }
 
-    /**
-     * @notice Returns comprehensive pool liquidity and reserve metrics.
-     */
     function getPoolLiquidity()
         external
         view
@@ -261,16 +287,13 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     {
         rawB20Balance = IB20Stock(b20Stock).balanceOf(address(this));
         tokenBalance = BulldotToken(token).balanceOf(address(this));
-        virtualB20 = virtualSharesReserve;
+        virtualB20 = _sharesToTokens(virtualSharesReserve);
         virtualTokens = virtualTokenReserve;
         sharesAccumulated = totalSharesAccumulated();
         targetCanonicalShares = targetShares;
         graduated = isGraduated;
     }
 
-    /**
-     * @notice Buy tokens using B20 stock tokens.
-     */
     function buy(
         uint256 b20AmountIn,
         uint256 minTokensOut,
@@ -280,39 +303,38 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (b20AmountIn == 0) revert ZeroInput();
         if (recipient == address(0)) revert ZeroAddress();
 
-        // 1. Pull B20 tokens from buyer
         bool pullSuccess = IB20Stock(b20Stock).transferFrom(msg.sender, address(this), b20AmountIn);
         if (!pullSuccess) revert TransferFailed();
 
-        // 2. Check remaining target in canonical shares
         uint256 currentShares = totalSharesAccumulated();
-        uint256 remainingShares = targetShares > currentShares ? targetShares - currentShares : 0;
-
-        uint256 effectiveB20In = b20AmountIn;
-        uint256 refundB20 = 0;
-
-        if (remainingShares > 0) {
-            uint256 maxNetB20Allowed = IB20Stock(b20Stock).sharesToTokens(remainingShares);
-            uint256 totalFeeBps = creatorFeeBps + protocolFeeBps;
-            uint256 maxGrossB20 = totalFeeBps < 10_000
-                ? (maxNetB20Allowed * 10_000 + (10_000 - totalFeeBps - 1)) / (10_000 - totalFeeBps)
-                : maxNetB20Allowed;
-
-            if (b20AmountIn > maxGrossB20) {
-                effectiveB20In = maxGrossB20;
-                refundB20 = b20AmountIn - maxGrossB20;
-
-                // Refund excess capital upfront to payer
-                bool refundSuccess = IB20Stock(b20Stock).transfer(msg.sender, refundB20);
-                if (!refundSuccess) revert TransferFailed();
-            }
+        if (currentShares >= targetShares) {
+            // Multiplier drop pushed accumulated shares over target: refund buyer and graduate cleanly
+            bool fullRefund = IB20Stock(b20Stock).transfer(msg.sender, b20AmountIn);
+            if (!fullRefund) revert TransferFailed();
+            _executeGraduation();
+            if (minTokensOut > 0) revert SlippageExceeded();
+            return 0;
         }
 
-        // 3. Assess fees ONLY on the effective consumed capital
+        uint256 remainingShares = targetShares - currentShares;
+        uint256 effectiveB20In = b20AmountIn;
+
+        uint256 maxGrossB20 = _maxGrossForRemaining(remainingShares);
+
+        if (b20AmountIn > maxGrossB20) {
+            effectiveB20In = maxGrossB20;
+            uint256 refundB20 = b20AmountIn - maxGrossB20;
+            bool refundSuccess = IB20Stock(b20Stock).transfer(msg.sender, refundB20);
+            if (!refundSuccess) revert TransferFailed();
+        }
+
         uint256 creatorFee = (effectiveB20In * creatorFeeBps) / 10_000;
         uint256 protocolFee = (effectiveB20In * protocolFeeBps) / 10_000;
         uint256 netB20 = effectiveB20In - creatorFee - protocolFee;
         if (netB20 == 0) revert ZeroInput();
+
+        uint256 netShares = _tokensToShares(netB20);
+        if (netShares == 0) revert ZeroInput();
 
         _processCreatorFee(creatorFee);
 
@@ -320,15 +342,13 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             try IB20Stock(b20Stock).transfer(protocolFeeRecipient, protocolFee) {} catch {}
         }
 
-        // 4. Virtual constant product AMM: (vB20 + netB20) * (vTokens - tokensOut) = k
-        uint256 k = virtualSharesReserve * virtualTokenReserve;
-        uint256 newVirtualB20 = virtualSharesReserve + netB20;
-        uint256 newVirtualTokens = k / newVirtualB20;
-        tokensOut = virtualTokenReserve - newVirtualTokens;
+        uint256 newVirtualShares;
+        uint256 newVirtualTokens;
+        (newVirtualShares, newVirtualTokens, tokensOut) = _calcBuyTokensOut(netShares);
 
         if (tokensOut < minTokensOut) revert SlippageExceeded();
 
-        // 5. Enforce anti-dump max wallet cap if enabled
+        // Curve-phase per-wallet balance speed bump (inactive after Uniswap v4 graduation)
         if (maxWalletTokens > 0) {
             if (BulldotToken(token).balanceOf(recipient) + tokensOut > maxWalletTokens) {
                 revert MaxWalletExceeded();
@@ -339,25 +359,20 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             revert InsufficientReserve();
         }
 
-        virtualSharesReserve = newVirtualB20;
+        virtualSharesReserve = newVirtualShares;
         virtualTokenReserve = newVirtualTokens;
         totalB20Deposited += netB20;
 
-        // 6. Deliver tokens to buyer
         bool tokenSuccess = BulldotToken(token).transfer(recipient, tokensOut);
         if (!tokenSuccess) revert TransferFailed();
 
         emit TokensPurchased(msg.sender, recipient, effectiveB20In, tokensOut, creatorFee + protocolFee);
 
-        // 7. Auto-migrate if target canonical shares reached
         if (totalSharesAccumulated() >= targetShares) {
             _executeGraduation();
         }
     }
 
-    /**
-     * @notice Sell tokens back to the curve for B20 stock tokens.
-     */
     function sell(
         uint256 tokenAmountIn,
         uint256 minB20Out,
@@ -367,19 +382,14 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (tokenAmountIn == 0) revert ZeroInput();
         if (recipient == address(0)) revert ZeroAddress();
 
-        // 1. Pull tokens from seller
         bool pullSuccess = BulldotToken(token).transferFrom(msg.sender, address(this), tokenAmountIn);
         if (!pullSuccess) revert TransferFailed();
 
-        // 2. Constant product: (vTokens + tokensIn) * (vB20 - b20OutGross) = k
-        uint256 k = virtualSharesReserve * virtualTokenReserve;
-        uint256 newVirtualTokens = virtualTokenReserve + tokenAmountIn;
-        uint256 newVirtualB20 = k / newVirtualTokens;
-        uint256 grossB20 = virtualSharesReserve - newVirtualB20;
+        (uint256 newVirtualTokens, uint256 newVirtualShares, uint256 grossShares) = _calcSellSharesOut(tokenAmountIn);
+        uint256 grossB20 = _sharesToTokens(grossShares);
 
         if (grossB20 == 0) revert ZeroInput();
 
-        // Mathematical solvency check
         uint256 availableB20 = IB20Stock(b20Stock).balanceOf(address(this));
         if (grossB20 > availableB20) {
             grossB20 = availableB20;
@@ -391,7 +401,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
 
         if (b20Out < minB20Out) revert SlippageExceeded();
 
-        virtualSharesReserve = newVirtualB20;
+        virtualSharesReserve = newVirtualShares;
         virtualTokenReserve = newVirtualTokens;
         if (totalB20Deposited > grossB20) {
             totalB20Deposited -= grossB20;
@@ -399,7 +409,6 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             totalB20Deposited = 0;
         }
 
-        // 3. Distribute fees & payout B20 to seller
         _processCreatorFee(creatorFee);
 
         if (protocolFee > 0 && protocolFeeRecipient != address(0)) {
@@ -412,25 +421,21 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         emit TokensSold(msg.sender, recipient, tokenAmountIn, b20Out, creatorFee + protocolFee);
     }
 
-    /**
-     * @dev Routes creator fee through BulldotFeeVault in buffer mode or direct transfer.
-     */
     function _processCreatorFee(uint256 creatorFee) internal {
         if (creatorFee == 0) return;
 
-        uint256 shareFee = IB20Stock(b20Stock).tokensToShares(creatorFee);
+        uint256 shareFee = _tokensToShares(creatorFee);
         totalCreatorFeesCollectedRaw += creatorFee;
         totalCreatorFeesCollectedShares += shareFee;
 
-        // Route through FeeVault: buffer mode ensures unpayable recipient never blocks trading
         if (address(feeVault) != address(0)) {
             IB20Stock(b20Stock).approve(address(feeVault), creatorFee);
             try feeVault.depositFeeFor(token, b20Stock, feeRecipient, creatorFee, false) {
                 return;
             } catch {}
+            IB20Stock(b20Stock).approve(address(feeVault), 0);
         }
 
-        // Safe fallback
         try IB20Stock(b20Stock).transfer(feeRecipient, creatorFee) returns (bool ok) {
             if (ok) {
                 emit CreatorFeeCollected(token, feeRecipient, creatorFee);
@@ -438,25 +443,18 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         } catch {}
     }
 
-    /**
-     * @notice Permissionless fallback graduation trigger once target shares reached.
-     */
     function graduate() external override nonReentrant {
         if (isGraduated) revert CurveAlreadyGraduated();
         if (totalSharesAccumulated() < targetShares) revert TargetNotReached();
         _executeGraduation();
     }
 
-    /**
-     * @dev Executes migration: initializes Uniswap v4 pool and locks 100% of liquidity permanently.
-     */
     function _executeGraduation() internal {
         isGraduated = true;
 
         uint256 b20Balance = IB20Stock(b20Stock).balanceOf(address(this));
         uint256 tokenBalance = BulldotToken(token).balanceOf(address(this));
 
-        // Construct sorted Uniswap v4 PoolKey and amounts
         address currency0;
         address currency1;
         uint256 amount0;
@@ -483,10 +481,8 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         });
 
         bytes32 poolId = PoolId.unwrap(key.toId());
-
         uint160 sqrtPriceX96 = calculateSqrtPriceX96(amount0, amount1);
 
-        // 1. Initialize & permanently lock full-range liquidity directly in Uniswap v4 PoolManager
         if (poolManager != address(0)) {
             IPoolManager(poolManager).initialize(key, sqrtPriceX96);
             uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
@@ -504,14 +500,15 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
             _unlockContext = 0;
         }
 
-        // Forward remaining reserves (if unit test without poolManager) or rounding dust (< 0.1%) to 0x...dEaD
+        // Safely forward remaining rounding dust (or unit-test funds when poolManager == 0) to PERMANENT_DEAD;
+        // if B20 policy blocks 0x...dEaD, dust remains stranded inside this non-withdrawable curve contract.
         uint256 remainingTokens = BulldotToken(token).balanceOf(address(this));
         if (remainingTokens > 0) {
-            if (!BulldotToken(token).transfer(PERMANENT_DEAD, remainingTokens)) revert TransferFailed();
+            try BulldotToken(token).transfer(PERMANENT_DEAD, remainingTokens) {} catch {}
         }
         uint256 remainingB20 = IB20Stock(b20Stock).balanceOf(address(this));
         if (remainingB20 > 0) {
-            if (!IB20Stock(b20Stock).transfer(PERMANENT_DEAD, remainingB20)) revert TransferFailed();
+            try IB20Stock(b20Stock).transfer(PERMANENT_DEAD, remainingB20) {} catch {}
         }
 
         emit Graduated(token, b20Stock, poolId, b20Balance, tokenBalance, sqrtPriceX96);

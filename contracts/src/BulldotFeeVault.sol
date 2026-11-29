@@ -5,26 +5,23 @@ import {IB20Stock} from "./interfaces/IB20Stock.sol";
 
 /**
  * @notice SECURITY NOTES:
- * - BulldotFeeVault provides autonomous, transparent on-chain fee tracking and optional redirection.
+ * - BulldotFeeVault provides autonomous, transparent on-chain fee tracking, creator payouts,
+ *   and an optional Community Stock Treasury split mode.
  * - ZERO ADMIN ACCESS: No administrative keys can withdraw, freeze, or redirect fees.
- *   Fees belong exclusively to the designated token recipient/creator or redirected treasury.
- * - MULTIPLIER-AWARE ACCOUNTING: Tracks all B20 stock fee deposits in both raw ERC-20 token units
- *   and normalized canonical shares (`tokensToShares()`). This guarantees that corporate stock splits
- *   (e.g. 2-for-1 or 4-for-1 forward splits) do not distort historical or claimable accounting.
- * - GRACEFUL BUFFERING: If auto-forward to a fee recipient fails (e.g. recipient is a contract without
- *   fallback or has restricted transfers), fees are safely buffered in `pendingRawBalance` rather than
- *   reverting and disrupting core trading flows.
+ * - MULTIPLIER-AWARE ACCOUNTING: Tracks all B20 stock fee deposits and treasury allocations
+ *   in both raw ERC-20 token units and normalized canonical shares (`tokensToShares()`).
+ * - GRACEFUL BUFFERING: If auto-forwarding to a recipient/treasury reverts (e.g. compliance policy
+ *   restriction or non-payable contract), fees remain buffered safely in Vault state without blocking trades.
  * - REENTRANCY & CEI: Strictly enforces checks-effects-interactions and is nonReentrant.
  */
 contract BulldotFeeVault {
-    // --- Custom Errors ---
     error Unauthorized();
     error ZeroAddress();
     error ZeroAmount();
+    error InvalidBps();
     error TransferFailed();
     error Reentrancy();
 
-    // --- Events for Transparent Indexing ---
     event FeeDeposited(
         address indexed token,
         address indexed stock,
@@ -54,7 +51,31 @@ contract BulldotFeeVault {
         address indexed newManager
     );
 
-    // --- State Variables ---
+    event CommunityTreasuryConfigured(
+        address indexed token,
+        address indexed treasuryAddress,
+        uint16 shareBps
+    );
+
+    event TreasuryFeeAllocated(
+        address indexed token,
+        address indexed stock,
+        address indexed treasuryAddress,
+        uint256 rawAmount,
+        uint256 shareAmount
+    );
+
+    event TreasuryStockSettled(
+        address indexed token,
+        address indexed stock,
+        address indexed treasuryAddress,
+        address caller,
+        uint256 rawAmount,
+        uint256 shareAmount
+    );
+
+    address public constant DEAD_ADDRESS = address(0x000000000000000000000000000000000000dEaD);
+
     address public factory;
 
     mapping(address => address) public feeRecipients;
@@ -64,6 +85,16 @@ contract BulldotFeeVault {
     mapping(address => mapping(address => uint256)) public totalSharesReceived;
     mapping(address => mapping(address => uint256)) public totalRawClaimed;
     mapping(address => mapping(address => uint256)) public pendingRawBalance;
+
+    // Community Stock Treasury Split & Public Ledger
+    mapping(address => address) public treasuryAddresses;
+    mapping(address => uint16) public treasuryShareBps;
+    mapping(address => mapping(address => uint256)) public totalTreasuryFeesRaw;
+    mapping(address => mapping(address => uint256)) public totalTreasuryFeesShares;
+    mapping(address => mapping(address => uint256)) public pendingTreasuryRaw;
+    mapping(address => mapping(address => uint256)) public totalTreasuryPurchasedRaw;
+    mapping(address => mapping(address => uint256)) public totalTreasuryPurchasedShares;
+    mapping(address => mapping(address => uint256)) public treasuryPurchaseCount;
 
     uint256 private _status = 1;
     modifier nonReentrant() {
@@ -77,9 +108,6 @@ contract BulldotFeeVault {
         factory = msg.sender;
     }
 
-    /**
-     * @notice Allows factory assignment once if uninitialized.
-     */
     function setFactory(address _factory) external {
         if (factory == address(0) || factory == msg.sender) {
             factory = _factory;
@@ -88,14 +116,10 @@ contract BulldotFeeVault {
         }
     }
 
-    /**
-     * @notice Registers a launched token with an initial fee recipient and manager.
-     */
     function registerToken(address token, address initialRecipient, address manager) external {
         if (token == address(0) || initialRecipient == address(0)) revert ZeroAddress();
-        if (tokenManagers[token] != address(0)) return; // Already registered
+        if (tokenManagers[token] != address(0)) return;
 
-        // Prevent front-running: factory, designated manager, or verified deployed contract
         if (factory != address(0) && msg.sender != factory && msg.sender != manager && token.code.length == 0) {
             revert Unauthorized();
         }
@@ -105,9 +129,20 @@ contract BulldotFeeVault {
         emit FeeRecipientRedirected(token, address(0), initialRecipient);
     }
 
-    /**
-     * @notice Allows token manager (creator) to redirect future fees to a stock treasury, DAO, or holders.
-     */
+    function configureCommunityTreasury(
+        address token,
+        address treasuryAddr,
+        uint16 shareBps
+    ) external {
+        if (msg.sender != tokenManagers[token]) revert Unauthorized();
+        if (shareBps > 10_000) revert InvalidBps();
+        if (shareBps > 0 && treasuryAddr == address(0)) revert ZeroAddress();
+
+        treasuryAddresses[token] = treasuryAddr;
+        treasuryShareBps[token] = shareBps;
+        emit CommunityTreasuryConfigured(token, treasuryAddr, shareBps);
+    }
+
     function redirectFeeRecipient(address token, address newRecipient) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
         if (newRecipient == address(0)) revert ZeroAddress();
@@ -118,9 +153,6 @@ contract BulldotFeeVault {
         emit FeeRecipientRedirected(token, oldRecipient, newRecipient);
     }
 
-    /**
-     * @notice Allows token manager to transfer token management rights to a new manager or DAO.
-     */
     function transferTokenManager(address token, address newManager) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
         if (newManager == address(0)) revert ZeroAddress();
@@ -131,10 +163,6 @@ contract BulldotFeeVault {
         emit TokenManagerTransferred(token, oldManager, newManager);
     }
 
-    /**
-     * @notice Allows token manager to irrevocably renounce management.
-     * Prevents any future redirection of fee recipient (e.g. locks redirect to Stock Treasury permanently).
-     */
     function renounceTokenManager(address token) external {
         if (msg.sender != tokenManagers[token]) revert Unauthorized();
 
@@ -144,9 +172,6 @@ contract BulldotFeeVault {
         emit TokenManagerTransferred(token, oldManager, address(0));
     }
 
-    /**
-     * @notice Receives fee deposits from instant pools or bonding curves with explicit fallback recipient.
-     */
     function depositFeeFor(
         address token,
         address stock,
@@ -164,11 +189,9 @@ contract BulldotFeeVault {
             tokenManagers[token] = recipient;
         }
 
-        // 1. Pull B20 fee from sender
         bool pullSuccess = IB20Stock(stock).transferFrom(msg.sender, address(this), rawAmount);
         if (!pullSuccess) revert TransferFailed();
 
-        // 2. Multiplier-aware normalization
         uint256 currentMultiplier = 1e18;
         uint256 shareAmount = rawAmount;
         try IB20Stock(stock).multiplier() returns (uint256 mult) {
@@ -178,28 +201,48 @@ contract BulldotFeeVault {
             }
         } catch {}
 
-        // 3. Accounting updates
         totalRawReceived[token][stock] += rawAmount;
         totalSharesReceived[token][stock] += shareAmount;
 
         emit FeeDeposited(token, stock, recipient, rawAmount, shareAmount, currentMultiplier);
 
-        // 4. Auto-forward or buffer for claim
+        // Split disclosed Community Stock Treasury share if configured
+        uint16 splitBps = treasuryShareBps[token];
+        address treasuryAddr = treasuryAddresses[token];
+        uint256 treasuryRaw = 0;
+        if (splitBps > 0 && treasuryAddr != address(0)) {
+            treasuryRaw = (rawAmount * splitBps) / 10_000;
+            if (treasuryRaw > 0) {
+                uint256 treasuryShares = (shareAmount * splitBps) / 10_000;
+                totalTreasuryFeesRaw[token][stock] += treasuryRaw;
+                totalTreasuryFeesShares[token][stock] += treasuryShares;
+                pendingTreasuryRaw[token][stock] += treasuryRaw;
+                emit TreasuryFeeAllocated(token, stock, treasuryAddr, treasuryRaw, treasuryShares);
+            }
+        }
+
+        uint256 creatorRaw = rawAmount - treasuryRaw;
+        if (creatorRaw == 0) return;
+
+        uint256 creatorShares = shareAmount;
+        try IB20Stock(stock).tokensToShares(creatorRaw) returns (uint256 cs) {
+            creatorShares = cs;
+        } catch {}
+
         if (autoForward) {
             bool sendSuccess = false;
-            try IB20Stock(stock).transfer(recipient, rawAmount) returns (bool ok) {
+            try IB20Stock(stock).transfer(recipient, creatorRaw) returns (bool ok) {
                 sendSuccess = ok;
             } catch {}
 
             if (sendSuccess) {
-                totalRawClaimed[token][stock] += rawAmount;
-                emit FeeClaimed(token, stock, recipient, rawAmount, shareAmount);
+                totalRawClaimed[token][stock] += creatorRaw;
+                emit FeeClaimed(token, stock, recipient, creatorRaw, creatorShares);
             } else {
-                // Buffer safely in vault if recipient is unpayable/blocked
-                pendingRawBalance[token][stock] += rawAmount;
+                pendingRawBalance[token][stock] += creatorRaw;
             }
         } else {
-            pendingRawBalance[token][stock] += rawAmount;
+            pendingRawBalance[token][stock] += creatorRaw;
         }
     }
 
@@ -212,18 +255,9 @@ contract BulldotFeeVault {
         depositFeeFor(token, stock, msg.sender, rawAmount, autoForward);
     }
 
-    address public constant DEAD_ADDRESS = address(0x000000000000000000000000000000000000dEaD);
-
-    /**
-     * @notice Allows fee recipient or manager to claim accumulated B20 stock fees.
-     * ZERO-MAINTENANCE AUTONOMOUS FEATURE:
-     * If fees are redirected to DEAD_ADDRESS (Stock Treasury), ANY caller can trigger
-     * claimFees to permissionlessly burn/lock the stock fees forever.
-     */
     function claimFees(address token, address stock) external nonReentrant returns (uint256 claimedRaw) {
         address recipient = feeRecipients[token];
 
-        // Permissionless execution when destination is Dead address (cannot steal)
         if (recipient != DEAD_ADDRESS && recipient != address(0)) {
             if (msg.sender != recipient && msg.sender != tokenManagers[token]) revert Unauthorized();
         } else {
@@ -248,8 +282,71 @@ contract BulldotFeeVault {
     }
 
     /**
-     * @notice Transparent getter returning complete fee metrics for a token.
+     * @notice Settles pending Community Stock Treasury B20 fee allocations to the configured
+     *         treasury address (permissionless when targeting DEAD_ADDRESS / burn vault).
      */
+    function settleTreasuryAllocation(address token, address stock)
+        external
+        nonReentrant
+        returns (uint256 settledRaw)
+    {
+        address treasuryAddr = treasuryAddresses[token];
+        if (treasuryAddr == address(0)) revert ZeroAddress();
+        if (treasuryAddr != DEAD_ADDRESS) {
+            if (msg.sender != treasuryAddr && msg.sender != tokenManagers[token]) revert Unauthorized();
+        }
+
+        settledRaw = pendingTreasuryRaw[token][stock];
+        if (settledRaw == 0) revert ZeroAmount();
+
+        pendingTreasuryRaw[token][stock] = 0;
+
+        uint256 shareAmount = settledRaw;
+        try IB20Stock(stock).tokensToShares(settledRaw) returns (uint256 shares) {
+            shareAmount = shares;
+        } catch {}
+
+        totalTreasuryPurchasedRaw[token][stock] += settledRaw;
+        totalTreasuryPurchasedShares[token][stock] += shareAmount;
+        treasuryPurchaseCount[token][stock] += 1;
+
+        bool sendSuccess = IB20Stock(stock).transfer(treasuryAddr, settledRaw);
+        if (!sendSuccess) revert TransferFailed();
+
+        emit TreasuryStockSettled(token, stock, treasuryAddr, msg.sender, settledRaw, shareAmount);
+    }
+
+    /**
+     * @notice Allows anyone to deposit B20 stock directly into a token's public Stock Treasury ledger.
+     */
+    function contributeToStockTreasury(address token, address stock, uint256 rawAmount)
+        external
+        nonReentrant
+    {
+        if (rawAmount == 0) revert ZeroAmount();
+        if (token == address(0) || stock == address(0)) revert ZeroAddress();
+
+        address treasuryAddr = treasuryAddresses[token];
+        if (treasuryAddr == address(0)) treasuryAddr = DEAD_ADDRESS;
+
+        bool pullSuccess = IB20Stock(stock).transferFrom(msg.sender, address(this), rawAmount);
+        if (!pullSuccess) revert TransferFailed();
+
+        uint256 shareAmount = rawAmount;
+        try IB20Stock(stock).tokensToShares(rawAmount) returns (uint256 shares) {
+            shareAmount = shares;
+        } catch {}
+
+        totalTreasuryPurchasedRaw[token][stock] += rawAmount;
+        totalTreasuryPurchasedShares[token][stock] += shareAmount;
+        treasuryPurchaseCount[token][stock] += 1;
+
+        bool sendSuccess = IB20Stock(stock).transfer(treasuryAddr, rawAmount);
+        if (!sendSuccess) revert TransferFailed();
+
+        emit TreasuryStockSettled(token, stock, treasuryAddr, msg.sender, rawAmount, shareAmount);
+    }
+
     function getFeeMetrics(address token, address stock)
         external
         view
@@ -271,5 +368,29 @@ contract BulldotFeeVault {
         } catch {
             currentMultiplier = 1e18;
         }
+    }
+
+    function getCommunityTreasuryMetrics(address token, address stock)
+        external
+        view
+        returns (
+            address treasuryAddress,
+            uint16 shareBps,
+            uint256 feesReceivedRaw,
+            uint256 feesReceivedShares,
+            uint256 pendingRaw,
+            uint256 purchasedRaw,
+            uint256 purchasedShares,
+            uint256 purchaseCount
+        )
+    {
+        treasuryAddress = treasuryAddresses[token];
+        shareBps = treasuryShareBps[token];
+        feesReceivedRaw = totalTreasuryFeesRaw[token][stock];
+        feesReceivedShares = totalTreasuryFeesShares[token][stock];
+        pendingRaw = pendingTreasuryRaw[token][stock];
+        purchasedRaw = totalTreasuryPurchasedRaw[token][stock];
+        purchasedShares = totalTreasuryPurchasedShares[token][stock];
+        purchaseCount = treasuryPurchaseCount[token][stock];
     }
 }

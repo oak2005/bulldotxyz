@@ -18,6 +18,7 @@ contract BulldotCurveDeployer {
         address feeVault;
         uint256 creatorFeeBps;
         uint256 protocolFeeBps;
+        uint256 initialVirtualShares;
         uint256 targetShares;
         uint256 maxWalletBps;
         address poolManager;
@@ -38,6 +39,7 @@ contract BulldotCurveDeployer {
                 p.feeVault,
                 p.creatorFeeBps,
                 p.protocolFeeBps,
+                p.initialVirtualShares,
                 p.targetShares,
                 p.maxWalletBps,
                 p.poolManager,
@@ -46,4 +48,3 @@ contract BulldotCurveDeployer {
         );
     }
 }
-

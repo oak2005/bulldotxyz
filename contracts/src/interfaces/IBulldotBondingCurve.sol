@@ -6,10 +6,11 @@ pragma solidity 0.8.26;
  * - Interface for BulldotBondingCurve: autonomous AMM paired with Coinbase B20 tokenized stock.
  * - Handles creator fees during the bonding phase and triggers graduation once targetShares is reached.
  * - Provides view methods for DEX quotes, liquidity metrics, and simulation without state mutation.
- * - Supports optional anti-dump max wallet restrictions during fair-launch phase.
+ * - Supports optional per-wallet curve balance speed bump (`maxWalletTokens`, bypassable via wallet splitting) that expires upon graduation.
  */
 interface IBulldotBondingCurve {
     error MaxWalletExceeded();
+    error InvalidCurveConfig();
 
     event TokensPurchased(
         address indexed buyer,
@@ -47,6 +48,8 @@ interface IBulldotBondingCurve {
     function creator() external view returns (address);
     function feeRecipient() external view returns (address);
     function creatorFeeBps() external view returns (uint256);
+    function protocolFeeBps() external view returns (uint256);
+    function initialVirtualShares() external view returns (uint256);
     function targetShares() external view returns (uint256);
     function totalSharesAccumulated() external view returns (uint256);
     function isGraduated() external view returns (bool);

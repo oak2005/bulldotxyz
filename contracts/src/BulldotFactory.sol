@@ -33,6 +33,7 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     error InvalidDepositAmount();
     error CreatorFeeExceedsLimit();
     error InvalidMaxWallet();
+    error InvalidCurveConfig();
     error TransferFailed();
     error Reentrancy();
 
@@ -66,7 +67,13 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     mapping(address => bool) public override isOfficialLaunch;
     mapping(address => address) public override tokenToCurve;
     mapping(address => address) public override tokenToStock;
+    mapping(address => StockCurveConfig) public stockCurveConfigs;
     address[] public allLaunchedTokens;
+
+    uint256 internal constant DEFAULT_INITIAL_VIRTUAL_SHARES = 30 * 1e18;
+    uint256 internal constant DEFAULT_TARGET_SHARES = 50 * 1e18;
+    uint256 internal constant TOTAL_CURVE_TOKENS = 800_000_000 * 1e18;
+    uint256 internal constant VIRTUAL_TOKENS = 1_073_000_000 * 1e18;
 
     struct InstantPoolLockData {
         PoolKey key;
@@ -251,14 +258,15 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         );
         _unlockContext = 0;
 
-        // Forward any rounding dust (< 0.1%) irreversibly to 0x...dEaD
+        // Safely forward rounding dust (< 0.1%) to 0x...dEaD; if B20 policy blocks 0x...dEaD,
+        // dust remains permanently stranded inside this Factory (which holds zero withdraw hooks).
         uint256 leftoverToken = token.balanceOf(address(this));
         if (leftoverToken > 0) {
-            if (!token.transfer(PERMANENT_DEAD, leftoverToken)) revert TransferFailed();
+            try token.transfer(PERMANENT_DEAD, leftoverToken) {} catch {}
         }
         uint256 leftoverB20 = IB20Stock(params.b20Stock).balanceOf(address(this));
         if (leftoverB20 > 0) {
-            if (!IB20Stock(params.b20Stock).transfer(PERMANENT_DEAD, leftoverB20)) revert TransferFailed();
+            try IB20Stock(params.b20Stock).transfer(PERMANENT_DEAD, leftoverB20) {} catch {}
         }
 
         // 9. Emit indexing event
@@ -284,6 +292,25 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         nonReentrant
         returns (address tokenAddr, address curveAddr)
     {
+        return _createBondingCurve(params, address(0), 0);
+    }
+
+    /**
+     * @notice Launch Mode 2 + Community Stock Treasury split configuration in one atomic transaction.
+     */
+    function createBondingCurveWithTreasury(
+        BondingCurveParams calldata params,
+        address treasuryAddress,
+        uint16 treasuryShareBps
+    ) external override nonReentrant returns (address tokenAddr, address curveAddr) {
+        return _createBondingCurve(params, treasuryAddress, treasuryShareBps);
+    }
+
+    function _createBondingCurve(
+        BondingCurveParams calldata params,
+        address treasuryAddress,
+        uint16 treasuryShareBps
+    ) internal returns (address tokenAddr, address curveAddr) {
         // 1. Validation
         if (!isVerifiedB20Stock(params.b20Stock)) revert StockNotVerified();
         if (params.creatorFeeBps > MAX_CREATOR_FEE_BPS) revert CreatorFeeExceedsLimit();
@@ -297,13 +324,21 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         isOfficialLaunch[tokenAddr] = true;
         tokenToStock[tokenAddr] = params.b20Stock;
 
-        // 3. Register token with FeeVault
+        // 3. Register token with FeeVault (+ optional disclosed Community Stock Treasury split)
         if (feeVault != address(0)) {
-            BulldotFeeVault(feeVault).registerToken(tokenAddr, params.feeRecipient, msg.sender);
+            address vaultRegManager = treasuryShareBps > 0 ? address(this) : msg.sender;
+            BulldotFeeVault(feeVault).registerToken(tokenAddr, params.feeRecipient, vaultRegManager);
+            if (treasuryShareBps > 0) {
+                address resolvedTreasury = treasuryAddress == address(0) ? PERMANENT_DEAD : treasuryAddress;
+                BulldotFeeVault(feeVault).configureCommunityTreasury(tokenAddr, resolvedTreasury, treasuryShareBps);
+                BulldotFeeVault(feeVault).transferTokenManager(tokenAddr, msg.sender);
+            }
         }
 
-        // 4. Canonical target: 50 canonical shares
-        uint256 targetShares = 50 * 1e18;
+        // 4. Resolve per-stock virtual reserve & graduation threshold scaled to share price
+        StockCurveConfig memory stockCfg = stockCurveConfigs[params.b20Stock];
+        uint256 initVirtualShares = stockCfg.configured ? stockCfg.initialVirtualShares : DEFAULT_INITIAL_VIRTUAL_SHARES;
+        uint256 targetShares = stockCfg.configured ? stockCfg.targetShares : DEFAULT_TARGET_SHARES;
 
         // 5. Deploy BulldotBondingCurve via stateless deployer helper
         curveAddr = BulldotCurveDeployer(curveDeployer).deployCurve(
@@ -316,6 +351,7 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
                 feeVault: feeVault,
                 creatorFeeBps: params.creatorFeeBps,
                 protocolFeeBps: protocolFeeBps,
+                initialVirtualShares: initVirtualShares,
                 targetShares: targetShares,
                 maxWalletBps: params.maxWalletBps,
                 poolManager: poolManager,
@@ -340,6 +376,36 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
             targetShares,
             params.maxWalletBps
         );
+    }
+
+    function setStockCurveConfig(
+        address b20Stock,
+        uint256 initialVirtualShares,
+        uint256 targetShares
+    ) external override onlyOwner {
+        if (b20Stock == address(0)) revert ZeroAddress();
+        if (initialVirtualShares == 0 || targetShares == 0) revert InvalidCurveConfig();
+        if (TOTAL_CURVE_TOKENS * (initialVirtualShares + targetShares) < VIRTUAL_TOKENS * targetShares) {
+            revert InvalidCurveConfig();
+        }
+        stockCurveConfigs[b20Stock] = StockCurveConfig({
+            initialVirtualShares: initialVirtualShares,
+            targetShares: targetShares,
+            configured: true
+        });
+    }
+
+    function getStockCurveConfig(address b20Stock)
+        external
+        view
+        override
+        returns (uint256 initialVirtualShares, uint256 targetShares, bool configured)
+    {
+        StockCurveConfig memory cfg = stockCurveConfigs[b20Stock];
+        if (cfg.configured) {
+            return (cfg.initialVirtualShares, cfg.targetShares, true);
+        }
+        return (DEFAULT_INITIAL_VIRTUAL_SHARES, DEFAULT_TARGET_SHARES, false);
     }
 
     function _deployToken(string memory name, string memory symbol) internal returns (BulldotToken) {
