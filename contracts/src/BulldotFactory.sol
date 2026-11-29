@@ -128,8 +128,14 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
             protocolFeeBps = 0;
         }
 
-        // Deploy default fee vault if none provided
-        feeVault = _feeVault == address(0) ? address(new BulldotFeeVault()) : _feeVault;
+        // Deploy default fee vault if none provided and permanently bind this factory
+        if (_feeVault == address(0)) {
+            BulldotFeeVault deployedVault = new BulldotFeeVault();
+            deployedVault.setFactory(address(this));
+            feeVault = address(deployedVault);
+        } else {
+            feeVault = _feeVault;
+        }
         b20Registry = _b20Registry;
 
         for (uint256 i = 0; i < _initialVerifiedStocks.length; i++) {

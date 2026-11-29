@@ -47,6 +47,8 @@ contract BulldotBondingCurveTest is Test {
         );
 
         token.transfer(address(curve), token.totalSupply());
+        feeVault.setFactory(address(this));
+        feeVault.registerToken(address(token), feeRecipient, creator);
 
         b20Stock.mint(alice, 1000 * 1e18);
         b20Stock.mint(bob, 1000 * 1e18);
@@ -170,6 +172,7 @@ contract BulldotBondingCurveTest is Test {
             address(0)
         );
         token2.transfer(address(curve2), token2.totalSupply());
+        feeVault.registerToken(address(token2), feeRecipient, creator);
 
         assertEq(curve2.maxWalletTokens(), (800_000_000 * 1e18 * 200) / 10_000);
 

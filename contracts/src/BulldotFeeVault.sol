@@ -21,6 +21,8 @@ contract BulldotFeeVault {
     error InvalidBps();
     error TransferFailed();
     error Reentrancy();
+    error FactoryAlreadyLocked();
+    error TokenNotRegistered();
 
     event FeeDeposited(
         address indexed token,
@@ -74,9 +76,13 @@ contract BulldotFeeVault {
         uint256 shareAmount
     );
 
+    event FactoryLocked(address indexed factory);
+
     address public constant DEAD_ADDRESS = address(0x000000000000000000000000000000000000dEaD);
 
+    address public immutable deployer;
     address public factory;
+    bool public factoryLocked;
 
     mapping(address => address) public feeRecipients;
     mapping(address => address) public tokenManagers;
@@ -105,24 +111,22 @@ contract BulldotFeeVault {
     }
 
     constructor() {
-        factory = msg.sender;
+        deployer = msg.sender;
     }
 
     function setFactory(address _factory) external {
-        if (factory == address(0) || factory == msg.sender) {
-            factory = _factory;
-        } else {
-            revert Unauthorized();
-        }
+        if (factoryLocked) revert FactoryAlreadyLocked();
+        if (msg.sender != deployer) revert Unauthorized();
+        if (_factory == address(0)) revert ZeroAddress();
+        factory = _factory;
+        factoryLocked = true;
+        emit FactoryLocked(_factory);
     }
 
     function registerToken(address token, address initialRecipient, address manager) external {
+        if (msg.sender != factory) revert Unauthorized();
         if (token == address(0) || initialRecipient == address(0)) revert ZeroAddress();
-        if (tokenManagers[token] != address(0)) return;
-
-        if (factory != address(0) && msg.sender != factory && msg.sender != manager && token.code.length == 0) {
-            revert Unauthorized();
-        }
+        if (feeRecipients[token] != address(0) || tokenManagers[token] != address(0)) return;
 
         tokenManagers[token] = manager == address(0) ? initialRecipient : manager;
         feeRecipients[token] = initialRecipient;
@@ -175,7 +179,7 @@ contract BulldotFeeVault {
     function depositFeeFor(
         address token,
         address stock,
-        address fallbackRecipient,
+        address /* fallbackRecipient */,
         uint256 rawAmount,
         bool autoForward
     ) public nonReentrant {
@@ -183,11 +187,7 @@ contract BulldotFeeVault {
         if (stock == address(0)) revert ZeroAddress();
 
         address recipient = feeRecipients[token];
-        if (recipient == address(0)) {
-            recipient = fallbackRecipient == address(0) ? msg.sender : fallbackRecipient;
-            feeRecipients[token] = recipient;
-            tokenManagers[token] = recipient;
-        }
+        if (recipient == address(0)) revert TokenNotRegistered();
 
         bool pullSuccess = IB20Stock(stock).transferFrom(msg.sender, address(this), rawAmount);
         if (!pullSuccess) revert TransferFailed();

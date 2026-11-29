@@ -51,6 +51,7 @@ contract BulldotFeeSystemTest is Test {
             address(curveDeployer),
             emptyAllowlist
         );
+        feeVault.setFactory(address(factory));
 
         vm.stopPrank();
 
@@ -175,7 +176,7 @@ contract BulldotFeeSystemTest is Test {
 
     function test_ZeroAdminInterventionForFeeClaiming() public {
         address token = address(0x999);
-        vm.prank(creator);
+        vm.prank(address(factory));
         feeVault.registerToken(token, creator, creator);
 
         // Deposit fee into accumulate mode (autoForward = false)
@@ -204,7 +205,7 @@ contract BulldotFeeSystemTest is Test {
         address token = address(0x888);
         address DEAD_ADDRESS = address(0x000000000000000000000000000000000000dEaD);
 
-        vm.prank(creator);
+        vm.prank(address(factory));
         feeVault.registerToken(token, creator, creator);
 
         // Creator redirects fees to Stock Treasury (Dead address)
@@ -231,7 +232,7 @@ contract BulldotFeeSystemTest is Test {
         address newManager = address(0x666);
         address DEAD_ADDRESS = address(0x000000000000000000000000000000000000dEaD);
 
-        vm.prank(creator);
+        vm.prank(address(factory));
         feeVault.registerToken(token, creator, creator);
 
         // Transfer manager to DAO / newManager
@@ -337,6 +338,102 @@ contract BulldotFeeSystemTest is Test {
         vm.prank(creator);
         vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
         feeVault.redirectFeeRecipient(tokenAddr, stockTreasury);
+    }
+
+    function test_AttackerCannotRegisterExistingToken() public {
+        address attacker = address(0xDEAD1);
+        address deployedToken = address(new BulldotToken("External Token", "EXT", creator));
+
+        vm.prank(attacker);
+        vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
+        feeVault.registerToken(deployedToken, attacker, attacker);
+
+        assertEq(feeVault.feeRecipients(deployedToken), address(0));
+        assertEq(feeVault.tokenManagers(deployedToken), address(0));
+    }
+
+    function test_AttackerCannotDepositForUnregisteredToken() public {
+        address attacker = address(0xDEAD2);
+        address unregisteredToken = address(new BulldotToken("Unregistered", "UNR", creator));
+
+        bCOIN.mint(attacker, 10 * 1e18);
+        vm.startPrank(attacker);
+        bCOIN.approve(address(feeVault), type(uint256).max);
+        vm.expectRevert(BulldotFeeVault.TokenNotRegistered.selector);
+        feeVault.depositFeeFor(unregisteredToken, address(bCOIN), attacker, 1e18, false);
+
+        vm.expectRevert(BulldotFeeVault.TokenNotRegistered.selector);
+        feeVault.depositFee(unregisteredToken, address(bCOIN), 1e18, false);
+        vm.stopPrank();
+
+        assertEq(feeVault.feeRecipients(unregisteredToken), address(0));
+        assertEq(feeVault.tokenManagers(unregisteredToken), address(0));
+    }
+
+    function test_SetFactoryIsOneTimeAndDeployerGated() public {
+        address attacker = address(0xDEAD3);
+        BulldotFeeVault isolatedVault = new BulldotFeeVault();
+        assertFalse(isolatedVault.factoryLocked());
+        assertEq(isolatedVault.deployer(), address(this));
+
+        // Attacker cannot front-run initial setFactory
+        vm.prank(attacker);
+        vm.expectRevert(BulldotFeeVault.Unauthorized.selector);
+        isolatedVault.setFactory(attacker);
+
+        // Deployer cannot lock to zero address
+        vm.expectRevert(BulldotFeeVault.ZeroAddress.selector);
+        isolatedVault.setFactory(address(0));
+        assertFalse(isolatedVault.factoryLocked());
+
+        // Deployer binds the real factory once
+        isolatedVault.setFactory(address(factory));
+        assertTrue(isolatedVault.factoryLocked());
+        assertEq(isolatedVault.factory(), address(factory));
+
+        // Calling setFactory a second time reverts permanently for deployer and anyone else
+        vm.expectRevert(BulldotFeeVault.FactoryAlreadyLocked.selector);
+        isolatedVault.setFactory(address(0x1234));
+
+        vm.prank(attacker);
+        vm.expectRevert(BulldotFeeVault.FactoryAlreadyLocked.selector);
+        isolatedVault.setFactory(attacker);
+    }
+
+    function test_FactoryRegistersAtomicallyAcrossAllLaunchModes() public {
+        // Mode 1: Instant pool
+        vm.prank(creator);
+        (address instantToken,) = factory.createInstantPool(
+            IBulldotFactory.InstantPoolParams({
+                name: "Atomic Instant",
+                symbol: "AINST",
+                b20Stock: address(bCOIN),
+                b20Amount: 10 * 1e18,
+                feeRecipient: initialFeeRecipient,
+                creatorFeeBps: 100
+            })
+        );
+        assertEq(feeVault.feeRecipients(instantToken), initialFeeRecipient);
+        assertEq(feeVault.tokenManagers(instantToken), creator);
+
+        // Mode 2: Bonding curve + Community Stock Treasury
+        vm.prank(creator);
+        (address curveToken,) = factory.createBondingCurveWithTreasury(
+            IBulldotFactory.BondingCurveParams({
+                name: "Atomic Curve",
+                symbol: "ACRV",
+                b20Stock: address(bCOIN),
+                feeRecipient: initialFeeRecipient,
+                creatorFeeBps: 150,
+                maxWalletBps: 0
+            }),
+            stockTreasury,
+            4000
+        );
+        assertEq(feeVault.feeRecipients(curveToken), initialFeeRecipient);
+        assertEq(feeVault.tokenManagers(curveToken), creator);
+        assertEq(feeVault.treasuryAddresses(curveToken), stockTreasury);
+        assertEq(feeVault.treasuryShareBps(curveToken), 4000);
     }
 }
 

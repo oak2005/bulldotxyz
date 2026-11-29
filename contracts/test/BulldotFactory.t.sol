@@ -48,6 +48,7 @@ contract BulldotFactoryTest is Test {
             address(curveDeployer),
             verifiedList
         );
+        feeVault.setFactory(address(factory));
 
         vm.stopPrank();
 

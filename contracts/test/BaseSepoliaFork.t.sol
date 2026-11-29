@@ -54,6 +54,7 @@ contract BaseSepoliaForkTest is Test {
             address(curveDeployer),
             initialStocks
         );
+        feeVault.setFactory(address(factory));
 
         vm.stopPrank();
 

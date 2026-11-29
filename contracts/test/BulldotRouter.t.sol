@@ -43,6 +43,7 @@ contract BulldotRouterTest is Test {
             address(curveDeployer),
             verifiedList
         );
+        feeVault.setFactory(address(factory));
 
         router = new BulldotRouter(address(factory), address(poolManager));
 

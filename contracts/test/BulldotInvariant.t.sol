@@ -101,6 +101,8 @@ contract BulldotInvariantTest is StdInvariant, Test {
             address(poolManager),
             address(0)
         );
+        feeVault.setFactory(address(this));
+        feeVault.registerToken(address(token), address(0xBEEF), address(this));
         token.transfer(address(curve), token.totalSupply());
         handler = new BulldotCurveHandler(curve, token, stock);
         targetContract(address(handler));
