@@ -29,11 +29,11 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     defaultTargetShares: 40, // ~$10,000 graduation equivalent at $250/sh
     annualYieldBps: 0,
     address: {
-      84532: '0x420cd9F34938c5De324829da7Ae40B9EE9DdfbB2', // Base Sepolia Live V3 MockB20Stock
+      84532: '0x61A3e5447539502B7446eadC22cfCe196006A64A', // Base Sepolia Live V4 MockB20Stock
       8453: '0x0000000000000000000000000000000000000001',  // Pending Base Mainnet Official B20
     },
     oracleFeed: {
-      84532: '0x89eD3E999dd6727D6182ab2664B4779e8595a2c1', // MockEquityPriceFeed COIN/USD
+      84532: '0xaf9bA4323b3d38aeaf54a8da257cDc59f4a46DeA', // MockEquityPriceFeed COIN/USD
     },
   },
   {
@@ -47,11 +47,11 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     defaultTargetShares: 71, // ~$9,940 graduation equivalent at $140/sh
     annualYieldBps: 3,
     address: {
-      84532: '0x5a9c27171B9Db2c96b3368E0Ee30B815322F9746', // Base Sepolia Live V3 MockB20Stock
+      84532: '0xB84667C521AA8E0444e5b15CC887d64B6658a8B4', // Base Sepolia Live V4 MockB20Stock
       8453: '0x0000000000000000000000000000000000000002',  // Pending Base Mainnet Official B20
     },
     oracleFeed: {
-      84532: '0xf8dE91C4f2c9E30CA1a73eE2AfDFFEf6BF6893a8', // MockEquityPriceFeed NVDA/USD
+      84532: '0x7BC4147ea7e39a8Eb404D5CCAd9153e9745B19Ed', // MockEquityPriceFeed NVDA/USD
     },
   },
   {
@@ -65,11 +65,11 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     defaultTargetShares: 43, // ~$9,890 graduation equivalent at $230/sh
     annualYieldBps: 45,
     address: {
-      84532: '0x552ddD976dd1017baF43cCf68389a6749a95f338', // Base Sepolia Live V3 MockB20Stock
+      84532: '0x544D885D4D5D7aE6Ce15945D50F80C06317Fa99d', // Base Sepolia Live V4 MockB20Stock
       8453: '0x0000000000000000000000000000000000000003',
     },
     oracleFeed: {
-      84532: '0xb8e95e1b3c6379659A299EDF88a9fB11e81c76A5', // MockEquityPriceFeed AAPL/USD
+      84532: '0x6401FBD9f999DF8040A38FACf38a64Dd9166D978', // MockEquityPriceFeed AAPL/USD
     },
   },
   {
@@ -83,11 +83,11 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     defaultTargetShares: 29, // ~$9,860 graduation equivalent at $340/sh
     annualYieldBps: 0,
     address: {
-      84532: '0xCD5F17a2B0E3709F0C46F21D57Ef814be48C43E0', // Base Sepolia Live V3 MockB20Stock
+      84532: '0x17E47B790832F1d09b3c99A166DC97fc18030e5c', // Base Sepolia Live V4 MockB20Stock
       8453: '0x0000000000000000000000000000000000000004',
     },
     oracleFeed: {
-      84532: '0xDCFeEa92B47D75b474650F16DfbC8403F971752C', // MockEquityPriceFeed TSLA/USD
+      84532: '0x9Ecb91E35841B0C31086F4C307bfBe659d0118cC', // MockEquityPriceFeed TSLA/USD
     },
   },
 ];

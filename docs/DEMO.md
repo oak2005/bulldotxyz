@@ -42,7 +42,7 @@ forge script script/DeployV4.s.sol:DeployV4Script `
   -vvv
 ```
 
-After broadcasting:
+After broadcasting (completed for V4 at Base Sepolia blocks `65257290–65257293`):
 1. Update `contracts/config/84532.json` (`deploymentBlock`, `factory`, `curveDeployer`, `router`, `feeVault`, `b20Registry`, and `verifiedB20Stocks`).
 2. Update `web/src/config/contracts.ts` and `web/src/config/stocks.ts` with the matching V4 addresses.
 3. Update `README.md` with the new Base Sepolia V4 block number and Basescan links.

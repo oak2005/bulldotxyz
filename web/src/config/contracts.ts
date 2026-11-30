@@ -16,19 +16,19 @@ export interface ProtocolDeployment {
 }
 
 export const CONTRACT_CONFIGS: Record<number, ProtocolDeployment> = {
-  // Base Sepolia (Chain ID 84532) — Live On-Chain V3 Deployment
+  // Base Sepolia (Chain ID 84532) — Live On-Chain V4 Deployment
   84532: {
     chainId: 84532,
     networkName: 'Base Sepolia',
     poolManager: '0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408',
     positionManager: '0x4b2c77d209d3405f41a037ec6c77f7f5b8e2ca80',
     permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
-    factory: '0xb76bCd134fCE9Eb35972f44F9AD23e90Dce0259E',
-    curveDeployer: '0x00899472a8062B59aa285c230f23f4B92022b1E7',
-    router: '0x93ec33F6d0518230a422e0E86818De5b3f26664B',
-    feeVault: '0x65f7c8446843bda466b13481Ca34BBD1c0d24D1F',
-    b20Registry: '0x72174675b860E412Be29440F60b05281Ca1a9B88',
-    deploymentBlock: BigInt(65112879),
+    factory: '0x9F8da35B67464Bc2cBCb24C94DaE99aF3B5c8670',
+    curveDeployer: '0x9A516d32C71Af9848Ec0A9f25Fd33fc2e2FF7104',
+    router: '0x843cE4Ca6a6D9452D4600F898fa36FA997a0EC3f',
+    feeVault: '0x3380C7C1591Ad08668eB99a0aBE0537bBc14C6d8',
+    b20Registry: '0x09D5c51E945D3fA5e746E6390e357BB7b78e9559',
+    deploymentBlock: BigInt(65257290),
     explorerUrl: 'https://sepolia.basescan.org',
   },
   // Base Mainnet (Chain ID 8453) — Paused pending official Coinbase B20 rollout

@@ -13,6 +13,7 @@ All notable protocol and frontend milestones across V1 through V4 are documented
   - Enforced deployer-gated one-time `setFactory` with an explicit `factoryLocked` flag and `FactoryAlreadyLocked` error.
 
 ### Added / Changed
+- Deployed **V4** contracts to **Base Sepolia (`84532`)** at blocks `65257290–65257293` (`BulldotFactory`, `BulldotRouter`, `BulldotFeeVault` with `factoryLocked = true`, `BulldotCurveDeployer`, `MockB20Registry`, 4 mock B20 stocks & price feeds, and seeded 0.05% ETH/Stock Uniswap v4 pools) and rewired [`84532.json`](./contracts/config/84532.json), [`contracts.ts`](./web/src/config/contracts.ts), and [`stocks.ts`](./web/src/config/stocks.ts).
 - Added `contracts/script/DeployV4.s.sol`, root `.env.example`, `/docs/{ARCHITECTURE.md,SECURITY.md,DEMO.md,assets/}`, root governance files (`LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`), `.github/workflows/ci.yml`, issue/PR templates, gas snapshot (`.gas-snapshot`), and full NatSpec + `forge fmt`.
 - Regenerated `web/src/config/abis.ts` directly from `contracts/out/` and added `web/.eslintrc.json` + `eslint` CI validation.
 - Updated total automated Foundry test suite from `55` -> `67` tests (`0` failures).

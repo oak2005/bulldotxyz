@@ -22,7 +22,7 @@
 
 > ### Judge's Quick Path
 >
-> 1. **Live Web App (Base Sepolia):** [`https://web-oak14.vercel.app`](https://web-oak14.vercel.app) *(temporary host while `bulldot.xyz` domain rollout completes; currently wired to live V3 Sepolia contracts at block `65112879` — see [Status](#-live-vs-mocked-vs-pending-mainnet))*
+> 1. **Live Web App (Base Sepolia):** [`https://web-oak14.vercel.app`](https://web-oak14.vercel.app) *(temporary host while `bulldot.xyz` domain rollout completes; repository rewired to live V4 Sepolia contracts at blocks `65257290–65257293` — push/redeploy `web/` to promote V4 live)*
 > 2. **Demo Video:** <a id="demo-video-placeholder"></a>`[Placeholder — Walkthrough Video Pending Upload]` *(see step-by-step script in [`docs/DEMO.md`](./docs/DEMO.md))*
 > 3. **One-Command Automated End-to-End Demo (against Base Sepolia Uniswap v4 `PoolManager`):**
 >    ```powershell
@@ -157,31 +157,31 @@ flowchart LR
 
 | Component | Base Sepolia Testnet (`84532`) | Base Mainnet (`8453`) Status |
 | :--- | :--- | :--- |
-| **Core Contracts (`Factory`, `Router`, `FeeVault`, `CurveDeployer`)** | **V3 Live** at block `65112879`; **V4** (`DeployV4.s.sol` + 3 security/continuity fixes) verified on Base Sepolia fork simulation & `67/67` tests, pending keystore-signed V4 broadcast (`bulldot-testnet`). | Configured in [`8453.json`](./contracts/config/8453.json) (`protocolFeeBps = 0`); deployment paused pending mainnet blockers below. |
+| **Core Contracts (`Factory`, `Router`, `FeeVault`, `CurveDeployer`)** | **Live V4** deployed at blocks `65257290–65257293` (includes price-continuous graduation, Vault single source of truth, and one-time `factoryLocked = true`). | Configured in [`8453.json`](./contracts/config/8453.json) (`protocolFeeBps = 0`); deployment paused pending mainnet blockers below. |
 | **Uniswap v4 `PoolManager` & `PositionManager`** | **Real** canonical Base Sepolia singletons (`0x05E73354...`). | Canonical Base Mainnet singletons (`0x498581fF...`). |
 | **Coinbase B20 Tokenized Stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`)** | **Mocked** (`MockB20Stock` with faucet, `isAuthorized` toggle, `simulateStockSplit`, `applyDividendAdjustment`). | **Official Coinbase B20 tokenized stocks are already live on Base mainnet**; our mainnet blockers are: **(1)** an adapter for the real B20 interface (policy-ID based `isAuthorized`, native precompiles), **(2)** production equity price feeds, and **(3)** an external security review. |
 | **B20 Registry & Equity Price Feeds** | **Mocked** (`MockB20Registry`, `MockEquityPriceFeed` implementing `AggregatorV3` + total-return & market-hours flags). | Blocked on **(1)** B20 interface/registry adapter & **(2)** production equity/market-hours oracle feeds. |
-| **ETH <-> B20 Pool Liquidity** | **Seeded Testnet Pools** (`0.05%` fee tier funded cleanly in `DeployV3` / `DeployV4`). | Pending deep market-maker / initial treasury liquidity at launch. |
+| **ETH <-> B20 Pool Liquidity** | **Seeded Testnet Pools** (`0.05%` fee tier funded live in `DeployV4` at block `65257293`). | Pending deep market-maker / initial treasury liquidity at launch. |
 
 ---
 
 ## 📜 Deployed Contracts (Base Sepolia `84532`)
 
-> **Deployment Record:** Live contracts below are **V3 deployed at block `65112879`** (`contracts/config/84532.json`). [`DeployV4.s.sol`](./contracts/script/DeployV4.s.sol) has been validated via Base Sepolia RPC simulation and awaits a signed `--account bulldot-testnet --broadcast` transaction to publish V4 addresses.
+> **Deployment Record:** **Live V4** deployed on Base Sepolia across blocks `65257290–65257293` (earliest mock tx `65257290`, core protocol & ETH/Stock pools settled at block `65257293`, recorded in [`contracts/config/84532.json`](./contracts/config/84532.json)).
 
-| Contract | Purpose | Live Base Sepolia Address (V3) |
+| Contract | Purpose | Live Base Sepolia Address (V4) |
 | :--- | :--- | :--- |
-| **`BulldotFactory`** | Launchpad gateway, verified B20 allowlist, per-stock configs, instant LP lock | [`0xb76bCd134fCE9Eb35972f44F9AD23e90Dce0259E`](https://sepolia.basescan.org/address/0xb76bCd134fCE9Eb35972f44F9AD23e90Dce0259E) |
-| **`BulldotRouter`** | Atomic 2-hop ETH↔Stock↔Token swaps, `extsload` quotes, `getDetailedQuote` | [`0x93ec33F6d0518230a422e0E86818De5b3f26664B`](https://sepolia.basescan.org/address/0x93ec33F6d0518230a422e0E86818De5b3f26664B) |
-| **`BulldotFeeVault`** | Fee recipient authority, treasury split accounting, claim/settlement ledger | [`0x65f7c8446843bda466b13481Ca34BBD1c0d24D1F`](https://sepolia.basescan.org/address/0x65f7c8446843bda466b13481Ca34BBD1c0d24D1F) |
-| **`BulldotCurveDeployer`** | Stateless bytecode splitter deploying `BulldotBondingCurve` clones | [`0x00899472a8062B59aa285c230f23f4B92022b1E7`](https://sepolia.basescan.org/address/0x00899472a8062B59aa285c230f23f4B92022b1E7) |
-| **`MockB20Registry`** | Mock CUSIP/ticker/feed equity registry | [`0x72174675b860E412Be29440F60b05281Ca1a9B88`](https://sepolia.basescan.org/address/0x72174675b860E412Be29440F60b05281Ca1a9B88) |
+| **`BulldotFactory`** | Launchpad gateway, verified B20 allowlist, per-stock configs, instant LP lock | [`0x9F8da35B67464Bc2cBCb24C94DaE99aF3B5c8670`](https://sepolia.basescan.org/address/0x9F8da35B67464Bc2cBCb24C94DaE99aF3B5c8670) |
+| **`BulldotRouter`** | Atomic 2-hop ETH↔Stock↔Token swaps, `extsload` quotes, `getDetailedQuote` | [`0x843cE4Ca6a6D9452D4600F898fa36FA997a0EC3f`](https://sepolia.basescan.org/address/0x843cE4Ca6a6D9452D4600F898fa36FA997a0EC3f) |
+| **`BulldotFeeVault`** | Fee recipient authority (`factoryLocked = true`), treasury split accounting, claim ledger | [`0x3380C7C1591Ad08668eB99a0aBE0537bBc14C6d8`](https://sepolia.basescan.org/address/0x3380C7C1591Ad08668eB99a0aBE0537bBc14C6d8) |
+| **`BulldotCurveDeployer`** | Stateless bytecode splitter deploying `BulldotBondingCurve` clones | [`0x9A516d32C71Af9848Ec0A9f25Fd33fc2e2FF7104`](https://sepolia.basescan.org/address/0x9A516d32C71Af9848Ec0A9f25Fd33fc2e2FF7104) |
+| **`MockB20Registry`** | Mock CUSIP/ticker/feed equity registry | [`0x09D5c51E945D3fA5e746E6390e357BB7b78e9559`](https://sepolia.basescan.org/address/0x09D5c51E945D3fA5e746E6390e357BB7b78e9559) |
 | **Uniswap v4 `PoolManager`** | Canonical Base Sepolia singleton AMM engine | [`0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408`](https://sepolia.basescan.org/address/0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408) |
 | **Protocol Treasury** | Hard-capped `0.10%` Sepolia treasury (`0.00%` on Mainnet) | [`0xc96147c68ca8e153e70B3bC4745b8d974bDd212A`](https://sepolia.basescan.org/address/0xc96147c68ca8e153e70B3bC4745b8d974bDd212A) |
-| **Mock `bCOIN` / Feed** | Coinbase Stock Mock & COIN/USD Feed | [`0x420cd9F34938c5De324829da7Ae40B9EE9DdfbB2`](https://sepolia.basescan.org/address/0x420cd9F34938c5De324829da7Ae40B9EE9DdfbB2) / [`0x89eD3E999dd6727D6182ab2664B4779e8595a2c1`](https://sepolia.basescan.org/address/0x89eD3E999dd6727D6182ab2664B4779e8595a2c1) |
-| **Mock `bNVDA` / Feed** | NVIDIA Stock Mock & NVDA/USD Feed | [`0x5a9c27171B9Db2c96b3368E0Ee30B815322F9746`](https://sepolia.basescan.org/address/0x5a9c27171B9Db2c96b3368E0Ee30B815322F9746) / [`0xf8dE91C4f2c9E30CA1a73eE2AfDFFEf6BF6893a8`](https://sepolia.basescan.org/address/0xf8dE91C4f2c9E30CA1a73eE2AfDFFEf6BF6893a8) |
-| **Mock `bAAPL` / Feed** | Apple Stock Mock & AAPL/USD Feed | [`0x552ddD976dd1017baF43cCf68389a6749a95f338`](https://sepolia.basescan.org/address/0x552ddD976dd1017baF43cCf68389a6749a95f338) / [`0xb8e95e1b3c6379659A299EDF88a9fB11e81c76A5`](https://sepolia.basescan.org/address/0xb8e95e1b3c6379659A299EDF88a9fB11e81c76A5) |
-| **Mock `bTSLA` / Feed** | Tesla Stock Mock & TSLA/USD Feed | [`0xCD5F17a2B0E3709F0C46F21D57Ef814be48C43E0`](https://sepolia.basescan.org/address/0xCD5F17a2B0E3709F0C46F21D57Ef814be48C43E0) / [`0xDCFeEa92B47D75b474650F16DfbC8403F971752C`](https://sepolia.basescan.org/address/0xDCFeEa92B47D75b474650F16DfbC8403F971752C) |
+| **Mock `bCOIN` / Feed** | Coinbase Stock Mock & COIN/USD Feed | [`0x61A3e5447539502B7446eadC22cfCe196006A64A`](https://sepolia.basescan.org/address/0x61A3e5447539502B7446eadC22cfCe196006A64A) / [`0xaf9bA4323b3d38aeaf54a8da257cDc59f4a46DeA`](https://sepolia.basescan.org/address/0xaf9bA4323b3d38aeaf54a8da257cDc59f4a46DeA) |
+| **Mock `bNVDA` / Feed** | NVIDIA Stock Mock & NVDA/USD Feed | [`0xB84667C521AA8E0444e5b15CC887d64B6658a8B4`](https://sepolia.basescan.org/address/0xB84667C521AA8E0444e5b15CC887d64B6658a8B4) / [`0x7BC4147ea7e39a8Eb404D5CCAd9153e9745B19Ed`](https://sepolia.basescan.org/address/0x7BC4147ea7e39a8Eb404D5CCAd9153e9745B19Ed) |
+| **Mock `bAAPL` / Feed** | Apple Stock Mock & AAPL/USD Feed | [`0x544D885D4D5D7aE6Ce15945D50F80C06317Fa99d`](https://sepolia.basescan.org/address/0x544D885D4D5D7aE6Ce15945D50F80C06317Fa99d) / [`0x6401FBD9f999DF8040A38FACf38a64Dd9166D978`](https://sepolia.basescan.org/address/0x6401FBD9f999DF8040A38FACf38a64Dd9166D978) |
+| **Mock `bTSLA` / Feed** | Tesla Stock Mock & TSLA/USD Feed | [`0x17E47B790832F1d09b3c99A166DC97fc18030e5c`](https://sepolia.basescan.org/address/0x17E47B790832F1d09b3c99A166DC97fc18030e5c) / [`0x9Ecb91E35841B0C31086F4C307bfBe659d0118cC`](https://sepolia.basescan.org/address/0x9Ecb91E35841B0C31086F4C307bfBe659d0118cC) |
 
 ---
 
@@ -257,7 +257,7 @@ bulldotxyz/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/ci.yml       # Foundry format/build/test + Next.js lint/build CI
 ├── contracts/
-│   ├── config/                # 84532.json (Sepolia V3 live) & 8453.json (Mainnet paused)
+│   ├── config/                # 84532.json (Sepolia V4 live) & 8453.json (Mainnet paused)
 │   ├── script/                # Deploy.s.sol, DeployV3.s.sol, DeployV4.s.sol, DemoFlow.s.sol
 │   ├── src/                   # Core Solidity 0.8.26 contracts, interfaces, math, & testnet mocks
 │   ├── test/                  # 8 test suites (unit, continuity, upgrade, fork, 128k invariant)
