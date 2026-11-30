@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
-import {PoolKey, PoolId, PoolIdLibrary, IPoolManager, IUnlockCallback} from "../interfaces/IUniswapV4Minimal.sol";
+import {
+    PoolKey,
+    PoolId,
+    PoolIdLibrary,
+    PoolStateLibrary,
+    IPoolManager,
+    IUnlockCallback
+} from "../interfaces/IUniswapV4Minimal.sol";
 import {IB20Stock} from "../interfaces/IB20Stock.sol";
+import {BulldotV4Math} from "../libraries/BulldotV4Math.sol";
 
 /**
  * @notice SECURITY NOTES:
@@ -61,22 +69,43 @@ contract MockUniswapV4PoolManager is IPoolManager {
     {
         bytes32 id = PoolId.unwrap(key.toId());
         require(initializedPools[id], "POOL_NOT_INITIALIZED");
-        require(params.liquidityDelta > 0, "POSITIVE_LIQ_ONLY");
+        require(params.liquidityDelta != 0, "ZERO_LIQ");
 
-        uint128 added = uint128(uint256(params.liquidityDelta));
         uint160 sqrtP = poolSqrtPriceX96[id];
-        uint256 amount0 = (uint256(added) << 96) / uint256(sqrtP);
-        uint256 amount1 = (uint256(added) * uint256(sqrtP)) >> 96;
+        if (params.liquidityDelta > 0) {
+            uint128 added = uint128(uint256(params.liquidityDelta));
+            uint256 amount0 = (uint256(added) << 96) / uint256(sqrtP);
+            uint256 amount1 = (uint256(added) * uint256(sqrtP)) >> 96;
 
-        poolLiquidity[id] += added;
-        poolReserve0[id] += amount0;
-        poolReserve1[id] += amount1;
-        _updateExtsloadSlots(id, sqrtP, poolLiquidity[id]);
+            poolLiquidity[id] += added;
+            poolReserve0[id] += amount0;
+            poolReserve1[id] += amount1;
+            _updateExtsloadSlots(id, sqrtP, poolLiquidity[id]);
 
-        emit LiquidityModified(id, params.tickLower, params.tickUpper, params.liquidityDelta);
+            emit LiquidityModified(id, params.tickLower, params.tickUpper, params.liquidityDelta);
 
-        int256 packed = (int256(-int128(uint128(amount0))) << 128) | int256(uint256(uint128(-int128(uint128(amount1)))));
-        return (packed, 0);
+            int256 packed =
+                (int256(-int128(uint128(amount0))) << 128) | int256(uint256(uint128(-int128(uint128(amount1)))));
+            return (packed, 0);
+        } else {
+            uint128 removed = uint128(uint256(-params.liquidityDelta));
+            uint128 totalLiq = poolLiquidity[id];
+            require(totalLiq >= removed, "INSUFFICIENT_LIQ");
+
+            uint256 amount0 = (poolReserve0[id] * uint256(removed)) / uint256(totalLiq);
+            uint256 amount1 = (poolReserve1[id] * uint256(removed)) / uint256(totalLiq);
+
+            poolLiquidity[id] = totalLiq - removed;
+            poolReserve0[id] -= amount0;
+            poolReserve1[id] -= amount1;
+            _updateExtsloadSlots(id, sqrtP, poolLiquidity[id]);
+
+            emit LiquidityModified(id, params.tickLower, params.tickUpper, params.liquidityDelta);
+
+            int256 packed =
+                (int256(int128(uint128(amount0))) << 128) | int256(uint256(uint128(int128(uint128(amount1)))));
+            return (packed, 0);
+        }
     }
 
     function swap(PoolKey memory key, SwapParams memory params, bytes calldata)
@@ -86,14 +115,33 @@ contract MockUniswapV4PoolManager is IPoolManager {
     {
         bytes32 id = PoolId.unwrap(key.toId());
         require(initializedPools[id], "POOL_NOT_INITIALIZED");
-        require(params.amountSpecified < 0, "EXACT_INPUT_ONLY");
-
-        uint256 amountIn = uint256(-params.amountSpecified);
-        uint256 netIn = (amountIn * (1_000_000 - key.fee)) / 1_000_000;
+        require(params.amountSpecified != 0, "ZERO_AMOUNT");
 
         uint256 r0 = poolReserve0[id];
         uint256 r1 = poolReserve1[id];
+
+        // In Uniswap v4, swapping across a zero-liquidity range moves sqrtPriceX96 freely to sqrtPriceLimitX96
+        if (poolLiquidity[id] == 0 && r0 == 0 && r1 == 0) {
+            uint160 curSqrt = poolSqrtPriceX96[id];
+            if (params.zeroForOne) {
+                require(params.sqrtPriceLimitX96 < curSqrt && params.sqrtPriceLimitX96 > 4295128739, "INVALID_LIMIT");
+            } else {
+                require(
+                    params.sqrtPriceLimitX96 > curSqrt
+                        && params.sqrtPriceLimitX96 < 1461446703485210103287273052203988822378723970342,
+                    "INVALID_LIMIT"
+                );
+            }
+            poolSqrtPriceX96[id] = params.sqrtPriceLimitX96;
+            _updateExtsloadSlots(id, params.sqrtPriceLimitX96, 0);
+            return 0;
+        }
+
+        require(params.amountSpecified < 0, "EXACT_INPUT_ONLY");
         require(r0 > 0 && r1 > 0, "EMPTY_POOL");
+
+        uint256 amountIn = uint256(-params.amountSpecified);
+        uint256 netIn = (amountIn * (1_000_000 - key.fee)) / 1_000_000;
 
         if (params.zeroForOne) {
             uint256 amount1Out = (r1 * netIn) / (r0 + netIn);
@@ -108,30 +156,24 @@ contract MockUniswapV4PoolManager is IPoolManager {
                 | int256(uint256(uint128(-int128(uint128(amount1InSafe(amountIn))))));
         }
 
-        // Update sqrtPriceX96 with 18-dec precision to match new reserves
-        uint256 newSqrt = _sqrt((poolReserve1[id] * 1e18) / poolReserve0[id]);
-        newSqrt = (newSqrt * (1 << 96)) / 1e9;
-        if (newSqrt > 0) {
-            poolSqrtPriceX96[id] = uint160(newSqrt);
-            _updateExtsloadSlots(id, uint160(newSqrt), poolLiquidity[id]);
+        // Update sqrtPriceX96 cleanly to match new reserves
+        if (poolReserve0[id] > 0 && poolReserve1[id] > 0) {
+            uint160 newSqrt = BulldotV4Math.calculateSqrtPriceX96(poolReserve0[id], poolReserve1[id]);
+            poolSqrtPriceX96[id] = newSqrt;
+            _updateExtsloadSlots(id, newSqrt, poolLiquidity[id]);
         }
+    }
+
+    function getPoolState(PoolKey memory key)
+        external
+        view
+        returns (bool initialized, uint160 sqrtPriceX96, uint128 liquidity)
+    {
+        return PoolStateLibrary.getPoolState(this, key);
     }
 
     function amount1InSafe(uint256 v) internal pure returns (uint256) {
         return v;
-    }
-
-    function _sqrt(uint256 y) internal pure returns (uint256 z) {
-        if (y > 3) {
-            z = y;
-            uint256 x = y / 2 + 1;
-            while (x < z) {
-                z = x;
-                x = (y / x + x) / 2;
-            }
-        } else if (y != 0) {
-            z = 1;
-        }
     }
 
     function sync(address) external override {}

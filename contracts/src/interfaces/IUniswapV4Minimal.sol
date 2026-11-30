@@ -54,6 +54,30 @@ interface IUnlockCallback {
     function unlockCallback(bytes calldata data) external returns (bytes memory);
 }
 
+/**
+ * @notice Minimal Uniswap v4 PoolManager extsload state reader equivalent to `StateLibrary`.
+ */
+library PoolStateLibrary {
+    bytes32 internal constant POOLS_SLOT = bytes32(uint256(6));
+
+    /**
+     * @notice Reads whether a pool is initialized along with its current `sqrtPriceX96` and active liquidity.
+     */
+    function getPoolState(IPoolManager poolManager, PoolKey memory key)
+        internal
+        view
+        returns (bool initialized, uint160 sqrtPriceX96, uint128 liquidity)
+    {
+        bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(PoolIdLibrary.toId(key)), POOLS_SLOT));
+        sqrtPriceX96 = uint160(uint256(poolManager.extsload(stateSlot)));
+        if (sqrtPriceX96 == 0) {
+            return (false, 0, 0);
+        }
+        liquidity = uint128(uint256(poolManager.extsload(bytes32(uint256(stateSlot) + 3))));
+        initialized = true;
+    }
+}
+
 interface IPositionManager {
     struct MintParams {
         PoolKey poolKey;

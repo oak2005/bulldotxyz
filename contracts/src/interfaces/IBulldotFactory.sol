@@ -74,6 +74,7 @@ interface IBulldotFactory {
     event ProtocolFeeRecipientUpdated(address indexed oldRecipient, address indexed newRecipient);
     event ProtocolFeeBpsUpdated(uint256 oldFeeBps, uint256 newFeeBps);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event PoolPreInitialized(address indexed token, uint160 sqrtPriceX96);
 
     function poolManager() external view returns (address);
     function positionManager() external view returns (address);
@@ -86,6 +87,7 @@ interface IBulldotFactory {
     function isOfficialLaunch(address token) external view returns (bool);
     function tokenToCurve(address token) external view returns (address);
     function tokenToStock(address token) external view returns (address);
+    function pendingInstantPool(address token) external view returns (bool);
     function getStockCurveConfig(address b20Stock)
         external
         view
@@ -94,6 +96,7 @@ interface IBulldotFactory {
     function owner() external view returns (address);
 
     function createInstantPool(InstantPoolParams calldata params) external returns (address token, PoolId poolId);
+    function retryInstantPool(address tokenAddr) external;
     function createBondingCurve(BondingCurveParams calldata params) external returns (address token, address curve);
     function createBondingCurveWithTreasury(
         BondingCurveParams calldata params,

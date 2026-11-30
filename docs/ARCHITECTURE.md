@@ -62,3 +62,12 @@ In **V4**, `BulldotBondingCurve._executeGraduation()` eliminates the graduation 
 - `registerToken` is restricted strictly to `factory`, and `depositFeeFor` reverts with `TokenNotRegistered` for unregistered tokens.
 - Only `tokenManagers[token]` can call `redirectFeeRecipient` or `configureCommunityTreasury`; after `renounceTokenManager`, fee routing is permanently immutable.
 - Both the bonding curve and frontend read active recipients directly from `BulldotFeeVault.feeRecipients(token)`.
+
+## Pre-Initialization Griefing Defense (V5)
+
+- `PoolStateLibrary.getPoolState(poolManager, key)` reads `(initialized, sqrtPriceX96, liquidity)` directly via `extsload` at `POOLS_SLOT` (`bytes32(uint256(6))`).
+- Both `BulldotBondingCurve._executeGraduation()` and `BulldotFactory._trySeedAndSweepInstantPool()` branch safely on live pool state:
+  - **Uninitialized:** calls `PoolManager.initialize` and mints full-range LP at target `sqrtPriceX96`.
+  - **Pre-initialized with `liquidity == 0`:** skips `initialize`, executes a zero-liquidity `swap` (`amountSpecified = -1`) inside `unlockCallback` toward target `sqrtPriceX96` (skipped if exact match), verifies `swapDelta == 0` and `BulldotV4Math.isPriceWithin10Bps`, and seeds full-range LP.
+  - **Pre-initialized with active liquidity within `0.1%` (`<= 10 bps`):** skips `initialize` and seeds full-range LP sized to live `curSqrt`.
+  - **Foreign liquidity `> 0.1%` off target (or blocking concentrated tick):** enters non-reverting `pendingGraduation` (on curve, cleared if `sell()` drops below `targetShares`) or `pendingInstantPool[token]` (on factory, isolating escrowed reserves per pool), emits `PoolPreInitialized(token, currentSqrtPriceX96)`, and permits anyone to finalize via `graduate()` or `retryInstantPool(token)` once conditions clear.

@@ -1457,6 +1457,25 @@ export const FACTORY_ABI = [
   },
   {
     "type": "function",
+    "name": "pendingInstantPool",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "poolManager",
     "inputs": [],
     "outputs": [
@@ -1511,6 +1530,19 @@ export const FACTORY_ABI = [
     "type": "function",
     "name": "renounceOwnership",
     "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "retryInstantPool",
+    "inputs": [
+      {
+        "name": "tokenAddr",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
     "outputs": [],
     "stateMutability": "nonpayable"
   },
@@ -1796,6 +1828,25 @@ export const FACTORY_ABI = [
   },
   {
     "type": "event",
+    "name": "PoolPreInitialized",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "sqrtPriceX96",
+        "type": "uint160",
+        "indexed": false,
+        "internalType": "uint160"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "ProtocolFeeBpsUpdated",
     "inputs": [
       {
@@ -1866,6 +1917,16 @@ export const FACTORY_ABI = [
   {
     "type": "error",
     "name": "CreatorFeeExceedsLimit",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ForeignLiquidityBlockingReset",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InstantPoolNotPending",
     "inputs": []
   },
   {
@@ -2419,6 +2480,19 @@ export const BONDING_CURVE_ABI = [
   },
   {
     "type": "function",
+    "name": "pendingGraduation",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "poolManager",
     "inputs": [],
     "outputs": [
@@ -2721,6 +2795,25 @@ export const BONDING_CURVE_ABI = [
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "PoolPreInitialized",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "sqrtPriceX96",
+        "type": "uint160",
+        "indexed": false,
+        "internalType": "uint160"
+      }
+    ],
+    "anonymous": false
+  },
+  {
     "type": "error",
     "name": "CreatorFeeExceedsLimit",
     "inputs": []
@@ -2733,6 +2826,11 @@ export const BONDING_CURVE_ABI = [
   {
     "type": "error",
     "name": "CurveNotGraduated",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ForeignLiquidityBlockingReset",
     "inputs": []
   },
   {

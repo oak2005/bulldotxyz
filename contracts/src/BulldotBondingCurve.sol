@@ -6,7 +6,14 @@ import {BulldotToken} from "./BulldotToken.sol";
 import {BulldotFeeVault} from "./BulldotFeeVault.sol";
 import {IBulldotBondingCurve} from "./interfaces/IBulldotBondingCurve.sol";
 import {BulldotV4Math} from "./libraries/BulldotV4Math.sol";
-import {PoolKey, PoolId, PoolIdLibrary, IPoolManager, IUnlockCallback} from "./interfaces/IUniswapV4Minimal.sol";
+import {
+    PoolKey,
+    PoolId,
+    PoolIdLibrary,
+    PoolStateLibrary,
+    IPoolManager,
+    IUnlockCallback
+} from "./interfaces/IUniswapV4Minimal.sol";
 
 /**
  * @notice SECURITY NOTES:
@@ -40,6 +47,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     error Reentrancy();
     error CreatorFeeExceedsLimit();
     error ProtocolFeeExceedsLimit();
+    error ForeignLiquidityBlockingReset();
 
     uint256 public constant MAX_PROTOCOL_FEE_BPS = 10; // Max 0.10%
 
@@ -71,6 +79,7 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     uint256 public override virtualTokenReserve;
     uint256 public totalB20Deposited;
     bool public override isGraduated;
+    bool public override pendingGraduation;
 
     uint256 public totalCreatorFeesCollectedRaw;
     uint256 public totalCreatorFeesCollectedShares;
@@ -86,6 +95,8 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         uint128 liquidityDelta;
         uint256 maxAmount0;
         uint256 maxAmount1;
+        bool resetPrice;
+        uint160 targetSqrtPriceX96;
     }
 
     modifier nonReentrant() {
@@ -413,6 +424,9 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         } else {
             totalB20Deposited = 0;
         }
+        if (pendingGraduation && totalSharesAccumulated() < targetShares) {
+            pendingGraduation = false;
+        }
 
         _processCreatorFee(creatorFee);
 
@@ -465,8 +479,6 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
     }
 
     function _executeGraduation() internal {
-        isGraduated = true;
-
         uint256 b20Balance = IB20Stock(b20Stock).balanceOf(address(this));
         uint256 tokenBalance = BulldotToken(token).balanceOf(address(this));
 
@@ -512,19 +524,54 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         uint160 sqrtPriceX96 = (amount0 > 0 && amount1 > 0) ? calculateSqrtPriceX96(amount0, amount1) : 0;
 
         if (poolManager != address(0) && amount0 > 0 && amount1 > 0) {
-            IPoolManager(poolManager).initialize(key, sqrtPriceX96);
+            (bool initialized, uint160 curSqrt, uint128 curLiq) =
+                PoolStateLibrary.getPoolState(IPoolManager(poolManager), key);
+
+            if (initialized && curLiq > 0 && !BulldotV4Math.isPriceWithin10Bps(curSqrt, sqrtPriceX96)) {
+                pendingGraduation = true;
+                emit PoolPreInitialized(token, curSqrt);
+                return;
+            }
+
+            if (!initialized) {
+                IPoolManager(poolManager).initialize(key, sqrtPriceX96);
+            } else if (curLiq > 0) {
+                sqrtPriceX96 = curSqrt;
+            }
+
+            bool resetPrice = initialized && curLiq == 0;
             uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
             _unlockContext = 1;
-            IPoolManager(poolManager)
-                .unlock(
-                    abi.encode(
-                        GraduationLockData({
-                            key: key, liquidityDelta: liquidityDelta, maxAmount0: amount0, maxAmount1: amount1
-                        })
-                    )
-                );
-            _unlockContext = 0;
+            bytes memory unlockPayload = abi.encode(
+                GraduationLockData({
+                    key: key,
+                    liquidityDelta: liquidityDelta,
+                    maxAmount0: amount0,
+                    maxAmount1: amount1,
+                    resetPrice: resetPrice,
+                    targetSqrtPriceX96: sqrtPriceX96
+                })
+            );
+
+            if (resetPrice) {
+                try IPoolManager(poolManager).unlock(unlockPayload) {
+                    _unlockContext = 0;
+                    (, uint160 finalSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), key);
+                    sqrtPriceX96 = finalSqrt;
+                } catch {
+                    _unlockContext = 0;
+                    pendingGraduation = true;
+                    emit PoolPreInitialized(token, curSqrt);
+                    return;
+                }
+            } else {
+                IPoolManager(poolManager).unlock(unlockPayload);
+                _unlockContext = 0;
+            }
         }
+
+        pendingGraduation = false;
+        isGraduated = true;
 
         // Safely burn unmatched surplus tokens/B20 + settling rounding dust (<0.1%) to PERMANENT_DEAD;
         // if B20 policy blocks 0x...dEaD, unused funds stay safely stranded inside this non-withdrawable curve contract.
@@ -556,6 +603,27 @@ contract BulldotBondingCurve is IBulldotBondingCurve, IUnlockCallback {
         if (msg.sender != poolManager || _unlockContext != 1) revert Reentrancy();
 
         GraduationLockData memory data = abi.decode(rawData, (GraduationLockData));
+        if (data.resetPrice) {
+            (, uint160 curSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), data.key);
+            if (curSqrt != data.targetSqrtPriceX96) {
+                int256 swapDelta = IPoolManager(poolManager)
+                    .swap(
+                        data.key,
+                        IPoolManager.SwapParams({
+                            zeroForOne: curSqrt > data.targetSqrtPriceX96,
+                            amountSpecified: -1,
+                            sqrtPriceLimitX96: data.targetSqrtPriceX96
+                        }),
+                        ""
+                    );
+                if (swapDelta != 0) revert ForeignLiquidityBlockingReset();
+                (, uint160 afterSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), data.key);
+                if (!BulldotV4Math.isPriceWithin10Bps(afterSqrt, data.targetSqrtPriceX96)) {
+                    revert ForeignLiquidityBlockingReset();
+                }
+            }
+        }
+
         (int256 callerDelta,) = IPoolManager(poolManager)
             .modifyLiquidity(
                 data.key,

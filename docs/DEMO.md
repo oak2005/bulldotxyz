@@ -28,13 +28,13 @@ cd contracts
 
 ---
 
-## 2. Deploying V4 Contracts to Base Sepolia
+## 2. Deploying V5 Contracts to Base Sepolia
 
 Create `contracts/.env` from [`.env.example`](../.env.example) (or use the encrypted Foundry keystore `bulldot-testnet`):
 
 ```powershell
 cd contracts
-forge script script/DeployV4.s.sol:DeployV4Script `
+forge script script/DeployV5.s.sol:DeployV5Script `
   --rpc-url https://base-sepolia-rpc.publicnode.com `
   --account bulldot-testnet `
   --sender 0xc96147c68ca8e153e70B3bC4745b8d974bDd212A `
@@ -42,10 +42,10 @@ forge script script/DeployV4.s.sol:DeployV4Script `
   -vvv
 ```
 
-After broadcasting (completed for V4 at Base Sepolia blocks `65257290–65257293`):
+After broadcasting (completed for V5 at Base Sepolia blocks `65686580–65686585`):
 1. Update `contracts/config/84532.json` (`deploymentBlock`, `factory`, `curveDeployer`, `router`, `feeVault`, `b20Registry`, and `verifiedB20Stocks`).
-2. Update `web/src/config/contracts.ts` and `web/src/config/stocks.ts` with the matching V4 addresses.
-3. Update `README.md` with the new Base Sepolia V4 block number and Basescan links.
+2. Update `web/src/config/contracts.ts` and `web/src/config/stocks.ts` with the matching V5 addresses.
+3. Update `README.md` with the new Base Sepolia V5 block number and Basescan links.
 
 ---
 

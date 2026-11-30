@@ -1,6 +1,20 @@
 # Changelog
 
-All notable protocol and frontend milestones across V1 through V4 are documented below.
+All notable protocol and frontend milestones across V1 through V5 are documented below.
+
+## [v0.5.0-testnet] - 2026-11-30 (V5 Pre-Init Hardening)
+
+### Fixed
+- **Uniswap v4 Pool Pre-Initialization Griefing Defense (`BulldotBondingCurve` & `BulldotFactory`):**
+  - Added `PoolStateLibrary.getPoolState(IPoolManager, PoolKey)` using `extsload` on `POOLS_SLOT` (`bytes32(uint256(6))`) and `BulldotV4Math.isPriceWithin10Bps` (`<= 0.1%` / `10 bps` price tolerance), alongside `MockUniswapV4PoolManager.getPoolState`, zero-liquidity free swap resets, and liquidity-removal support in tests.
+  - Updated `BulldotBondingCurve._executeGraduation` and `BulldotFactory._trySeedAndSweepInstantPool` so pre-initialized pools with `liquidity == 0` skip `initialize`, align `sqrtPriceX96` via a zero-liquidity `swap` inside `unlockCallback` (verified with `swapDelta == 0` and `isPriceWithin10Bps` inside `try/catch`), and seed full-range LP at target spot. Pre-initialized pools with active `liquidity` within `0.1%` skip `initialize` and seed LP at `curSqrt`.
+  - When foreign liquidity exists at a price differing by `> 0.1%` (or an out-of-range concentrated tick blocks zero-liquidity price reset), buys and instant launches no longer revert: they emit `PoolPreInitialized(token, currentSqrtPriceX96)`, enter `pendingGraduation` (on curve, cleared if a sell drops shares below `targetShares`) or `pendingInstantPool` (on factory, isolating escrowed LP reserves from sibling pool dust sweeps), allow curve buys/sells to continue safely, and support permissionless completion via `graduate()` or `retryInstantPool(token)` once conditions allow.
+
+### Added / Changed
+- Added `contracts/test/BulldotPreInitGriefing.t.sol` (`9` tests covering exact-price pre-init, zero-liquidity junk-price resets in both directions, and foreign-liquidity pending degradation/retry for both bonding curves and instant launches), increasing the Foundry suite from `67` -> `76` tests (`0` failures across unit, continuity, pre-init, fork, fuzz, and 128k-call invariant suites).
+- Documented the permissionless pool pre-initialization foreign-liquidity scenario as a known limitation in [`SECURITY.md`](./SECURITY.md) and [`docs/SECURITY.md`](./docs/SECURITY.md).
+- Regenerated [`web/src/config/abis.ts`](./web/src/config/abis.ts) from compiled Foundry artifacts and updated [`contracts/.gas-snapshot`](./contracts/.gas-snapshot).
+- Deployed **V5** contracts to **Base Sepolia (`84532`)** at blocks `65686580–65686585` using [`contracts/script/DeployV5.s.sol`](./contracts/script/DeployV5.s.sol) (`BulldotFactory` `0x27769Cf321Fc1D3f152FfB4b553159FCDa667968`, `BulldotRouter` `0xFC9C047927eA09486A60d8A3e2aA78ed5c3e2035`, `BulldotFeeVault` `0xddCFe3659FDA518C0861632333341dcdf092098e` with `factoryLocked = true`, `BulldotCurveDeployer`, `MockB20Registry`, 4 mock B20 stocks & price feeds, and seeded 0.05% ETH/Stock Uniswap v4 pools) and rewired [`84532.json`](./contracts/config/84532.json), [`contracts.ts`](./web/src/config/contracts.ts), [`stocks.ts`](./web/src/config/stocks.ts), and [`README.md`](./README.md).
 
 ## [v0.4.0-testnet] - 2026-11-29 (V4 Upgrade)
 

@@ -52,6 +52,19 @@ library BulldotV4Math {
         reserve1 = mulDiv(uint256(liquidity), uint256(sqrtPriceX96), 1 << 96);
     }
 
+    /**
+     * @notice Returns true if the prices represented by `sqrtPriceA` and `sqrtPriceB` differ by at most 0.1% (10 bps).
+     */
+    function isPriceWithin10Bps(uint160 sqrtPriceA, uint160 sqrtPriceB) internal pure returns (bool) {
+        if (sqrtPriceA == 0 || sqrtPriceB == 0) return false;
+        uint256 lo = sqrtPriceA < sqrtPriceB ? uint256(sqrtPriceA) : uint256(sqrtPriceB);
+        uint256 hi = sqrtPriceA < sqrtPriceB ? uint256(sqrtPriceB) : uint256(sqrtPriceA);
+        if (hi * 10_000 > lo * 10_005) return false;
+        uint256 sqrtRatioX18 = mulDiv(hi, 1e18, lo);
+        uint256 priceRatioX18 = mulDiv(sqrtRatioX18, sqrtRatioX18, 1e18);
+        return priceRatioX18 <= 1_001_000_000_000_000_000;
+    }
+
     function sqrt(uint256 y) internal pure returns (uint256 z) {
         if (y > 3) {
             z = y;

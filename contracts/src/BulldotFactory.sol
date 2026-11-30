@@ -8,7 +8,14 @@ import {BulldotToken} from "./BulldotToken.sol";
 import {BulldotCurveDeployer} from "./BulldotCurveDeployer.sol";
 import {BulldotFeeVault} from "./BulldotFeeVault.sol";
 import {BulldotV4Math} from "./libraries/BulldotV4Math.sol";
-import {PoolKey, PoolId, PoolIdLibrary, IPoolManager, IUnlockCallback} from "./interfaces/IUniswapV4Minimal.sol";
+import {
+    PoolKey,
+    PoolId,
+    PoolIdLibrary,
+    PoolStateLibrary,
+    IPoolManager,
+    IUnlockCallback
+} from "./interfaces/IUniswapV4Minimal.sol";
 
 /**
  * @notice SECURITY NOTES:
@@ -36,6 +43,8 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     error InvalidCurveConfig();
     error TransferFailed();
     error Reentrancy();
+    error InstantPoolNotPending();
+    error ForeignLiquidityBlockingReset();
 
     // --- Uniswap v4 Constants ---
     uint160 internal constant MIN_SQRT_RATIO = 4295128739;
@@ -67,6 +76,7 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     mapping(address => bool) public override isOfficialLaunch;
     mapping(address => address) public override tokenToCurve;
     mapping(address => address) public override tokenToStock;
+    mapping(address => bool) public override pendingInstantPool;
     mapping(address => StockCurveConfig) public stockCurveConfigs;
     address[] public allLaunchedTokens;
 
@@ -75,12 +85,28 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
     uint256 internal constant TOTAL_CURVE_TOKENS = 800_000_000 * 1e18;
     uint256 internal constant VIRTUAL_TOKENS = 1_073_000_000 * 1e18;
 
+    struct PendingInstantPool {
+        PoolKey key;
+        address b20Stock;
+        address creator;
+        address feeRecipient;
+        uint256 b20Amount;
+        uint256 tokenAmountForPool;
+        uint256 maxAmount0;
+        uint256 maxAmount1;
+        uint16 creatorFeeBps;
+    }
+
+    mapping(address => PendingInstantPool) internal _pendingInstantPools;
+
     struct InstantPoolLockData {
         PoolKey key;
         uint128 liquidityDelta;
         bytes32 salt;
         uint256 maxAmount0;
         uint256 maxAmount1;
+        bool resetPrice;
+        uint160 targetSqrtPriceX96;
     }
 
     uint256 private _unlockContext;
@@ -243,20 +269,60 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         poolId = key.toId();
 
         // 6-8. Initialize Uniswap v4 pool, permanently lock full-range LP, and sweep rounding dust
-        uint160 sqrtPriceX96 = _initLockAndSweepInstantPool(key, amount0, amount1, tokenAddr, params.b20Stock);
+        PendingInstantPool memory info = PendingInstantPool({
+            key: key,
+            b20Stock: params.b20Stock,
+            creator: msg.sender,
+            feeRecipient: params.feeRecipient,
+            b20Amount: params.b20Amount,
+            tokenAmountForPool: tokenAmountForPool,
+            maxAmount0: amount0,
+            maxAmount1: amount1,
+            creatorFeeBps: params.creatorFeeBps
+        });
+        (bool completed, uint160 sqrtPriceX96) = _trySeedAndSweepInstantPool(tokenAddr, info);
 
-        // 9. Emit indexing event
-        emit InstantPoolLaunched(
-            tokenAddr,
-            params.b20Stock,
-            poolId,
-            msg.sender,
-            params.feeRecipient,
-            params.b20Amount,
-            tokenAmountForPool,
-            params.creatorFeeBps,
-            sqrtPriceX96
-        );
+        if (completed) {
+            // 9. Emit indexing event
+            emit InstantPoolLaunched(
+                tokenAddr,
+                params.b20Stock,
+                poolId,
+                msg.sender,
+                params.feeRecipient,
+                params.b20Amount,
+                tokenAmountForPool,
+                params.creatorFeeBps,
+                sqrtPriceX96
+            );
+        } else {
+            pendingInstantPool[tokenAddr] = true;
+            _pendingInstantPools[tokenAddr] = info;
+        }
+    }
+
+    /**
+     * @notice Retries seeding and locking a pending instant pool once pre-initialized pool conditions allow.
+     */
+    function retryInstantPool(address tokenAddr) external override nonReentrant {
+        if (!pendingInstantPool[tokenAddr]) revert InstantPoolNotPending();
+        PendingInstantPool memory info = _pendingInstantPools[tokenAddr];
+        (bool completed, uint160 sqrtPriceX96) = _trySeedAndSweepInstantPool(tokenAddr, info);
+        if (completed) {
+            pendingInstantPool[tokenAddr] = false;
+            delete _pendingInstantPools[tokenAddr];
+            emit InstantPoolLaunched(
+                tokenAddr,
+                info.b20Stock,
+                info.key.toId(),
+                info.creator,
+                info.feeRecipient,
+                info.b20Amount,
+                info.tokenAmountForPool,
+                info.creatorFeeBps,
+                sqrtPriceX96
+            );
+        }
     }
 
     /**
@@ -392,42 +458,69 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         return new BulldotToken(name, symbol, address(this));
     }
 
-    function _initLockAndSweepInstantPool(
-        PoolKey memory key,
-        uint256 amount0,
-        uint256 amount1,
-        address tokenAddr,
-        address b20Stock
-    ) internal returns (uint160 sqrtPriceX96) {
-        sqrtPriceX96 = BulldotV4Math.calculateSqrtPriceX96(amount0, amount1);
-        IPoolManager(poolManager).initialize(key, sqrtPriceX96);
+    function _trySeedAndSweepInstantPool(address tokenAddr, PendingInstantPool memory info)
+        internal
+        returns (bool completed, uint160 sqrtPriceX96)
+    {
+        sqrtPriceX96 = BulldotV4Math.calculateSqrtPriceX96(info.maxAmount0, info.maxAmount1);
+        (bool initialized, uint160 curSqrt, uint128 curLiq) =
+            PoolStateLibrary.getPoolState(IPoolManager(poolManager), info.key);
 
-        uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, amount0, amount1);
+        if (initialized && curLiq > 0 && !BulldotV4Math.isPriceWithin10Bps(curSqrt, sqrtPriceX96)) {
+            emit PoolPreInitialized(tokenAddr, curSqrt);
+            return (false, 0);
+        }
+
+        if (!initialized) {
+            IPoolManager(poolManager).initialize(info.key, sqrtPriceX96);
+        } else if (curLiq > 0) {
+            sqrtPriceX96 = curSqrt;
+        }
+
+        bool resetPrice = initialized && curLiq == 0;
+        uint128 liquidityDelta = BulldotV4Math.computeFullRangeLiquidity(sqrtPriceX96, info.maxAmount0, info.maxAmount1);
+        bytes memory unlockPayload = abi.encode(
+            InstantPoolLockData({
+                key: info.key,
+                liquidityDelta: liquidityDelta,
+                salt: bytes32(uint256(uint160(tokenAddr))),
+                maxAmount0: info.maxAmount0,
+                maxAmount1: info.maxAmount1,
+                resetPrice: resetPrice,
+                targetSqrtPriceX96: sqrtPriceX96
+            })
+        );
+
+        bytes memory cbResult;
         _unlockContext = 1;
-        IPoolManager(poolManager)
-            .unlock(
-                abi.encode(
-                    InstantPoolLockData({
-                        key: key,
-                        liquidityDelta: liquidityDelta,
-                        salt: bytes32(uint256(uint160(tokenAddr))),
-                        maxAmount0: amount0,
-                        maxAmount1: amount1
-                    })
-                )
-            );
-        _unlockContext = 0;
+        if (resetPrice) {
+            try IPoolManager(poolManager).unlock(unlockPayload) returns (bytes memory result) {
+                cbResult = result;
+                _unlockContext = 0;
+                (, uint160 finalSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), info.key);
+                sqrtPriceX96 = finalSqrt;
+            } catch {
+                _unlockContext = 0;
+                emit PoolPreInitialized(tokenAddr, curSqrt);
+                return (false, 0);
+            }
+        } else {
+            cbResult = IPoolManager(poolManager).unlock(unlockPayload);
+            _unlockContext = 0;
+        }
 
-        // Safely forward rounding dust (< 0.1%) to 0x...dEaD; if B20 policy blocks 0x...dEaD,
-        // dust remains permanently stranded inside this Factory (which holds zero withdraw hooks).
-        uint256 leftoverToken = BulldotToken(tokenAddr).balanceOf(address(this));
+        // Safely forward only THIS pool's rounding dust (< 0.1%) to 0x...dEaD without touching escrowed pending pools.
+        (uint256 used0, uint256 used1) = abi.decode(cbResult, (uint256, uint256));
+        uint256 leftoverToken = tokenAddr == info.key.currency0 ? info.maxAmount0 - used0 : info.maxAmount1 - used1;
+        uint256 leftoverB20 = info.b20Stock == info.key.currency0 ? info.maxAmount0 - used0 : info.maxAmount1 - used1;
+
         if (leftoverToken > 0) {
             try BulldotToken(tokenAddr).transfer(PERMANENT_DEAD, leftoverToken) {} catch {}
         }
-        uint256 leftoverB20 = IB20Stock(b20Stock).balanceOf(address(this));
         if (leftoverB20 > 0) {
-            try IB20Stock(b20Stock).transfer(PERMANENT_DEAD, leftoverB20) {} catch {}
+            try IB20Stock(info.b20Stock).transfer(PERMANENT_DEAD, leftoverB20) {} catch {}
         }
+        return (true, sqrtPriceX96);
     }
 
     /**
@@ -437,6 +530,27 @@ contract BulldotFactory is IBulldotFactory, IUnlockCallback {
         if (msg.sender != poolManager || _unlockContext != 1) revert Unauthorized();
 
         InstantPoolLockData memory data = abi.decode(rawData, (InstantPoolLockData));
+        if (data.resetPrice) {
+            (, uint160 curSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), data.key);
+            if (curSqrt != data.targetSqrtPriceX96) {
+                int256 swapDelta = IPoolManager(poolManager)
+                    .swap(
+                        data.key,
+                        IPoolManager.SwapParams({
+                            zeroForOne: curSqrt > data.targetSqrtPriceX96,
+                            amountSpecified: -1,
+                            sqrtPriceLimitX96: data.targetSqrtPriceX96
+                        }),
+                        ""
+                    );
+                if (swapDelta != 0) revert ForeignLiquidityBlockingReset();
+                (, uint160 afterSqrt,) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), data.key);
+                if (!BulldotV4Math.isPriceWithin10Bps(afterSqrt, data.targetSqrtPriceX96)) {
+                    revert ForeignLiquidityBlockingReset();
+                }
+            }
+        }
+
         (int256 callerDelta,) = IPoolManager(poolManager)
             .modifyLiquidity(
                 data.key,

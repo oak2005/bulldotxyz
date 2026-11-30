@@ -33,6 +33,8 @@ interface IBulldotBondingCurve {
         address indexed token, address indexed b20Stock, uint256 tokensBurned, uint256 b20Burned
     );
 
+    event PoolPreInitialized(address indexed token, uint160 sqrtPriceX96);
+
     event CreatorFeeCollected(address indexed token, address indexed recipient, uint256 feeAmount);
 
     function token() external view returns (address);
@@ -44,6 +46,7 @@ interface IBulldotBondingCurve {
     function targetShares() external view returns (uint256);
     function totalSharesAccumulated() external view returns (uint256);
     function isGraduated() external view returns (bool);
+    function pendingGraduation() external view returns (bool);
     function virtualSharesReserve() external view returns (uint256);
     function virtualTokenReserve() external view returns (uint256);
     function maxWalletTokens() external view returns (uint256);

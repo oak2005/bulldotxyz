@@ -6,7 +6,14 @@ import {IBulldotBondingCurve} from "./interfaces/IBulldotBondingCurve.sol";
 import {IB20Stock} from "./interfaces/IB20Stock.sol";
 import {BulldotToken} from "./BulldotToken.sol";
 import {BulldotV4Math} from "./libraries/BulldotV4Math.sol";
-import {PoolKey, PoolId, PoolIdLibrary, IPoolManager, IUnlockCallback} from "./interfaces/IUniswapV4Minimal.sol";
+import {
+    PoolKey,
+    PoolId,
+    PoolIdLibrary,
+    PoolStateLibrary,
+    IPoolManager,
+    IUnlockCallback
+} from "./interfaces/IUniswapV4Minimal.sol";
 
 /**
  * @notice SECURITY NOTES:
@@ -181,16 +188,9 @@ contract BulldotRouter is IUnlockCallback {
         view
         returns (uint160 sqrtPriceX96, uint128 liquidity, uint256 r0, uint256 r1)
     {
-        PoolId id = key.toId();
-        bytes32 stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(id), POOLS_SLOT));
-
-        bytes32 slot0 = IPoolManager(poolManager).extsload(stateSlot);
-        sqrtPriceX96 = uint160(uint256(slot0));
-        if (sqrtPriceX96 == 0) return (0, 0, 0, 0);
-
-        bytes32 liqRaw = IPoolManager(poolManager).extsload(bytes32(uint256(stateSlot) + 3));
-        liquidity = uint128(uint256(liqRaw));
-        if (liquidity == 0) return (sqrtPriceX96, 0, 0, 0);
+        bool initialized;
+        (initialized, sqrtPriceX96, liquidity) = PoolStateLibrary.getPoolState(IPoolManager(poolManager), key);
+        if (!initialized || liquidity == 0) return (sqrtPriceX96, 0, 0, 0);
 
         (r0, r1) = BulldotV4Math.computeVirtualReserves(sqrtPriceX96, liquidity);
     }

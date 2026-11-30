@@ -1,17 +1,17 @@
 {
   "chainId": 84532,
   "networkName": "base-sepolia",
-  "deploymentBlock": 65257290,
+  "deploymentBlock": 65686580,
   "uniswapV4": {
     "poolManager": "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408",
     "positionManager": "0x4b2c77d209d3405f41a037ec6c77f7f5b8e2ca80",
     "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
   },
-  "factory": "0x9F8da35B67464Bc2cBCb24C94DaE99aF3B5c8670",
-  "curveDeployer": "0x9A516d32C71Af9848Ec0A9f25Fd33fc2e2FF7104",
-  "router": "0x843cE4Ca6a6D9452D4600F898fa36FA997a0EC3f",
-  "b20Registry": "0x09D5c51E945D3fA5e746E6390e357BB7b78e9559",
-  "feeVault": "0x3380C7C1591Ad08668eB99a0aBE0537bBc14C6d8",
+  "factory": "0x27769Cf321Fc1D3f152FfB4b553159FCDa667968",
+  "curveDeployer": "0xfd98189229Dd31C9169165F0f2156F0606CF04EF",
+  "router": "0xFC9C047927eA09486A60d8A3e2aA78ed5c3e2035",
+  "b20Registry": "0x99813224EF359d79C03d7616151d18BFb35560ac",
+  "feeVault": "0xddCFe3659FDA518C0861632333341dcdf092098e",
   "protocolFeeRecipient": "0xc96147c68ca8e153e70B3bC4745b8d974bDd212A",
   "protocolFeeBps": 10,
   "maxProtocolFeeBps": 10,
@@ -19,29 +19,29 @@
     {
       "symbol": "bCOIN",
       "name": "Coinbase Tokenized Stock",
-      "address": "0x61A3e5447539502B7446eadC22cfCe196006A64A",
-      "oracleFeed": "0xaf9bA4323b3d38aeaf54a8da257cDc59f4a46DeA",
+      "address": "0x94a7A7304057F208fBe5d4Be6A52f520e32ad7ad",
+      "oracleFeed": "0xF005E7FED6436CF4Fb688AaFdAa840b58824e657",
       "decimals": 18
     },
     {
       "symbol": "bNVDA",
       "name": "Nvidia Tokenized Stock",
-      "address": "0xB84667C521AA8E0444e5b15CC887d64B6658a8B4",
-      "oracleFeed": "0x7BC4147ea7e39a8Eb404D5CCAd9153e9745B19Ed",
+      "address": "0xC5C8bC24901b63e8D9A162bbc0b2fa7947eb5adB",
+      "oracleFeed": "0x55F87d464E74a175b11F4Aa49d14d21d45167007",
       "decimals": 18
     },
     {
       "symbol": "bAAPL",
       "name": "Apple Tokenized Stock",
-      "address": "0x544D885D4D5D7aE6Ce15945D50F80C06317Fa99d",
-      "oracleFeed": "0x6401FBD9f999DF8040A38FACf38a64Dd9166D978",
+      "address": "0xD9F9Fe1490ab530049C94a96aDf554F9712A6711",
+      "oracleFeed": "0x6D56D81E3F1F4BAa709deF66580Be9E95f4eD684",
       "decimals": 18
     },
     {
       "symbol": "bTSLA",
       "name": "Tesla Tokenized Stock",
-      "address": "0x17E47B790832F1d09b3c99A166DC97fc18030e5c",
-      "oracleFeed": "0x9Ecb91E35841B0C31086F4C307bfBe659d0118cC",
+      "address": "0x22E92da49D089219a0c5422d8D32235c0bd800F4",
+      "oracleFeed": "0x3f28CCF46691836218253Be7F988D1d02e0cf355",
       "decimals": 18
     }
   ],
