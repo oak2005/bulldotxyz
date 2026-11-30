@@ -23,14 +23,16 @@ import { LiquidityViewer } from '../../../components/LiquidityViewer';
 import { TokenEmblem, StockEquityBadge } from '../../../components/BrandAssets';
 import { SpotlightCard, TactileLink } from '../../../components/MotionPrimitives';
 
-export default function TokenDetailPage({
-  params,
-}: {
-  params: { address: string };
-}) {
-  const routeParams = useParams<{ address?: string }>();
-  const rawAddress = routeParams?.address ?? params?.address ?? '';
-  const address = decodeURIComponent(String(rawAddress));
+export default function TokenDetailPage() {
+  const routeParams = useParams<{ address?: string | string[] }>();
+  const rawParam = routeParams?.address;
+  const rawAddress = Array.isArray(rawParam) ? rawParam[0] ?? '' : rawParam ?? '';
+  let address = rawAddress;
+  try {
+    address = decodeURIComponent(String(rawAddress));
+  } catch {
+    address = String(rawAddress);
+  }
   const { communityTokens, isLoadingPools, isSepolia } = useProtocol();
   const explorerUrl = isSepolia ? 'https://sepolia.basescan.org' : 'https://basescan.org';
 
