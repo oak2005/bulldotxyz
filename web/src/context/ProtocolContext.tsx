@@ -1339,7 +1339,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
             });
           } else {
             throw new Error(
-              'Partial Treasury Split (<100%) requires a V3 Factory deployment. Set Treasury Share to 100% Burn Redirect or 0% on the current V2 Base Sepolia deployment.'
+              'Partial Treasury Split (<100%) is unavailable on this Factory deployment. Set Treasury Share to 100% Burn Redirect or 0%.'
             );
           }
         } else {

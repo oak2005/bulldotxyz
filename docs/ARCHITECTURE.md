@@ -44,11 +44,11 @@ During curve trading:
    $$\text{TOTAL\_CURVE\_TOKENS} \cdot (\text{init} + \text{target}) \ge \text{VIRTUAL\_TOKENS} \cdot \text{target}$$
    guaranteeing the `200,000,000` (`MIGRATION_TOKENS`) reserve is preserved under normal progression, while `sell` payouts remain bounded by actual `b20Stock.balanceOf(address(curve))`.
 
-## Price-Continuous Graduation (V4)
+## Price-Continuous Graduation
 
 Prior to V4, `_executeGraduation()` paired all remaining curve + migration tokens against collected B20, opening the Uniswap v4 pool ~23.6% below the curve's final spot price.
 
-In **V4**, `BulldotBondingCurve._executeGraduation()` eliminates the graduation cliff:
+In the current protocol (`V5`, introduced in `V4`), `BulldotBondingCurve._executeGraduation()` eliminates the graduation cliff:
 1. Computes final curve spot in raw B20 per token: `rawVirtualB20 = _sharesToTokens(virtualSharesReserve)`.
 2. Matches LP token depth cleanly to spot:
    $$\text{tokensForLP} = \left\lfloor \frac{\text{b20Balance} \cdot \text{virtualTokenReserve}}{\text{rawVirtualB20}} \right\rfloor$$

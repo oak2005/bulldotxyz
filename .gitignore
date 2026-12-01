@@ -1,13 +1,17 @@
 # Git Ignore for bulldotxyz
 
-# Environment
+# Environment & Keys
 .env
 .env.*
+*.env
 !.env.example
 !*/.env.example
-*.env
 
 # Foundry / Solidity
+out/
+cache/
+broadcast/
+artifacts/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
@@ -19,6 +23,7 @@ lib/
 contracts/lib/
 
 # Next.js / Frontend
+.next/
 web/.next/
 web/out/
 web/build/
@@ -27,9 +32,9 @@ web/dist/
 # OS / Editor
 .DS_Store
 Thumbs.db
+desktop.ini
 *.swp
 *.swo
 .vscode/
 .idea/
 *.log
-

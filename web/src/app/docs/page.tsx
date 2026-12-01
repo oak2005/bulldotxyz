@@ -49,11 +49,11 @@ export default function DocsPage() {
   ];
 
   const deployedRows = [
-    { label: 'BulldotFactory (V3)', role: 'Token, Per-Stock Config & Treasury Gateway', address: sepolia.factory },
-    { label: 'BulldotRouter (V3)', role: 'Atomic ETH <-> Stock <-> Token Router & Quoter', address: sepolia.router },
-    { label: 'BulldotFeeVault (V3)', role: 'Creator Vault & Community Stock Treasury', address: sepolia.feeVault },
-    { label: 'BulldotCurveDeployer (V3)', role: 'Canonical-Share Bonding Curve Deployer', address: sepolia.curveDeployer },
-    { label: 'B20 Registry (Mock V3)', role: 'Verified B20 Allowlist & Chainlink Feed Registry', address: sepolia.b20Registry },
+    { label: 'BulldotFactory (V5)', role: 'Token, Per-Stock Config & Treasury Gateway', address: sepolia.factory },
+    { label: 'BulldotRouter (V5)', role: 'Atomic ETH <-> Stock <-> Token Router & Quoter', address: sepolia.router },
+    { label: 'BulldotFeeVault (V5)', role: 'Creator Vault & Community Stock Treasury', address: sepolia.feeVault },
+    { label: 'BulldotCurveDeployer (V5)', role: 'Canonical-Share Bonding Curve Deployer', address: sepolia.curveDeployer },
+    { label: 'B20 Registry (Mock V5)', role: 'Verified B20 Allowlist & Chainlink Feed Registry', address: sepolia.b20Registry },
     { label: 'Uniswap v4 PoolManager', role: 'Canonical Base Sepolia v4 Singleton', address: sepolia.poolManager },
     { label: 'Testnet Treasury (<=0.1%)', role: 'Base Sepolia Protocol Fee Recipient', address: TESTNET_TREASURY_ADDRESS },
   ];
@@ -350,7 +350,7 @@ export default function DocsPage() {
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
                     <div className="text-white font-semibold">Testnet Mocks vs. Mainnet Pending</div>
                     <p className="text-muted leading-relaxed">
-                      Base Sepolia currently runs live V2 launchpad contracts against mock B20 stocks, mock Chainlink equity feeds, and shallow ETH seed pools; Base Mainnet remains paused (0.00% fee) pending official B20 rollout &amp; external audit.
+                      Base Sepolia currently runs live V5 launchpad contracts against mock B20 stocks, mock Chainlink equity feeds, and seeded ETH seed pools; Base Mainnet remains paused (0.00% fee) pending a B20 interface adapter, production feeds, &amp; external audit.
                     </p>
                   </div>
                 </div>

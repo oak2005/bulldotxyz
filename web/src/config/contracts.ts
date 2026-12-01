@@ -31,7 +31,7 @@ export const CONTRACT_CONFIGS: Record<number, ProtocolDeployment> = {
     deploymentBlock: BigInt(65686580),
     explorerUrl: 'https://sepolia.basescan.org',
   },
-  // Base Mainnet (Chain ID 8453) — Paused pending official Coinbase B20 rollout
+  // Base Mainnet (Chain ID 8453) — Paused pending B20 interface adapter, production feeds, and audit
   8453: {
     chainId: 8453,
     networkName: 'Base Mainnet',

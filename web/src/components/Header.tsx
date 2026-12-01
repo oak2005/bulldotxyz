@@ -106,7 +106,7 @@ export function Header() {
               <div className="flex items-center space-x-2">
                 <Pause className="w-4 h-4 text-amber-400 shrink-0" strokeWidth={1.6} />
                 <span>
-                  <strong className="text-white">Base Mainnet Paused:</strong> Mainnet pools are paused pending official Coinbase B20 rollout. Switch to Base Sepolia Testnet for live swaps and launches.
+                  <strong className="text-white">Base Mainnet Paused:</strong> Mainnet pools are paused pending a B20 interface adapter, production equity feeds, and external audit. Switch to Base Sepolia Testnet for live swaps and launches.
                 </span>
               </div>
               <TactileButton

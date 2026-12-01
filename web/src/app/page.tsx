@@ -589,7 +589,7 @@ function SwapContent() {
                 {activeToken.hasActiveLiquidity === false && (
                   <div className="p-2.5 bg-red-950/50 border border-red-800/60 rounded-xl text-[11px] text-red-200 flex items-center justify-between gap-2">
                     <span>
-                      Zero active Uniswap v4 liquidity in this legacy pool. Launch a fresh v2 pool or select an active curve.
+                      Zero active Uniswap v4 liquidity in this legacy pool. Launch a fresh pool or select an active curve.
                     </span>
                     <Link href="/launch" className="underline font-semibold text-[#00E599] whitespace-nowrap">
                       Launch Pool

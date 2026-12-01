@@ -30,7 +30,7 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     annualYieldBps: 0,
     address: {
       84532: '0x94a7A7304057F208fBe5d4Be6A52f520e32ad7ad', // Base Sepolia Live V5 MockB20Stock
-      8453: '0x0000000000000000000000000000000000000001',  // Pending Base Mainnet Official B20
+      8453: '0x0000000000000000000000000000000000000001',  // Base Mainnet placeholder (paused)
     },
     oracleFeed: {
       84532: '0xF005E7FED6436CF4Fb688AaFdAa840b58824e657', // MockEquityPriceFeed COIN/USD
@@ -48,7 +48,7 @@ export const VERIFIED_B20_STOCKS: B20StockMetadata[] = [
     annualYieldBps: 3,
     address: {
       84532: '0xC5C8bC24901b63e8D9A162bbc0b2fa7947eb5adB', // Base Sepolia Live V5 MockB20Stock
-      8453: '0x0000000000000000000000000000000000000002',  // Pending Base Mainnet Official B20
+      8453: '0x0000000000000000000000000000000000000002',  // Base Mainnet placeholder (paused)
     },
     oracleFeed: {
       84532: '0x55F87d464E74a175b11F4Aa49d14d21d45167007', // MockEquityPriceFeed NVDA/USD

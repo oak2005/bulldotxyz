@@ -3,11 +3,11 @@ pragma solidity 0.8.26;
 
 import {Script, console2} from "forge-std/Script.sol";
 import {stdJson} from "forge-std/StdJson.sol";
-import {BulldotFactory} from "../src/BulldotFactory.sol";
-import {BulldotCurveDeployer} from "../src/BulldotCurveDeployer.sol";
-import {BulldotFeeVault} from "../src/BulldotFeeVault.sol";
-import {BulldotRouter} from "../src/BulldotRouter.sol";
-import {MockB20Stock} from "../src/mocks/MockB20Stock.sol";
+import {BulldotFactory} from "../../src/BulldotFactory.sol";
+import {BulldotCurveDeployer} from "../../src/BulldotCurveDeployer.sol";
+import {BulldotFeeVault} from "../../src/BulldotFeeVault.sol";
+import {BulldotRouter} from "../../src/BulldotRouter.sol";
+import {MockB20Stock} from "../../src/mocks/MockB20Stock.sol";
 
 /**
  * @notice Deploys upgraded v2 core contracts (with working PoolManager LP lock + accurate v4 reserves quote)

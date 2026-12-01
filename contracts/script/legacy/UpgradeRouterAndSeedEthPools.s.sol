@@ -3,8 +3,8 @@ pragma solidity 0.8.26;
 
 import {Script, console2} from "forge-std/Script.sol";
 import {stdJson} from "forge-std/StdJson.sol";
-import {BulldotRouter} from "../src/BulldotRouter.sol";
-import {MockB20Stock} from "../src/mocks/MockB20Stock.sol";
+import {BulldotRouter} from "../../src/BulldotRouter.sol";
+import {MockB20Stock} from "../../src/mocks/MockB20Stock.sol";
 
 /**
  * @notice Deploys updated BulldotRouter (with 2-hop Uniswap v4 ETH <-> B20 <-> Meme support)
