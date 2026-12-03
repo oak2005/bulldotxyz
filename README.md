@@ -206,7 +206,7 @@ All 9 Foundry test suites pass (`78` test and invariant checks listed by `forge 
 
 - **Unaudited codebase:** Smart contracts have not undergone an external third-party security audit.
 - **Mock testnet registry & feeds:** Base Sepolia uses `MockB20Registry`, `MockB20Stock` faucets, and `MockEquityPriceFeed`.
-- **US-person restrictions:** Real Coinbase B20 assets enforce KYC and jurisdictional transfer allowlists (`isAuthorized`).
+- **US-person restrictions & geo-gating:** Real Coinbase B20 assets enforce KYC and jurisdictional transfer allowlists (`isAuthorized`). On the testnet web UI, `x-vercel-ip-country` sets a `geo_us` cookie so detected US visitors see a persistent read-only banner with all transacting controls disabled, while non-US visitors complete a one-time self-attestation before transacting (see [`/terms`](web/src/app/terms/page.tsx)). IP geolocation is a best-effort control, not a guarantee.
 - **Market-hours divergence:** US equities trade Mon–Fri 09:30–16:00 ET while AMM pools clear 24/7, allowing off-hours price drift.
 - **Locked LP fees:** Swap fees accrued inside permanently locked Uniswap v4 LP positions compound inside `PoolManager` forever and cannot be withdrawn.
 - **Foreign-liquidity pre-init blocking:** Active off-price foreign liquidity in a pre-initialized v4 pool pauses migration in `pendingGraduation` / `pendingInstantPool` until removed or arbitraged within `0.1%`.
@@ -217,7 +217,7 @@ All 9 Foundry test suites pass (`78` test and invariant checks listed by `forge 
 
 - **Live on Base Sepolia (`84532`):**
   - V5 `BulldotFactory`, `BulldotRouter`, `BulldotFeeVault` (`factoryLocked = true`), `BulldotCurveDeployer`, and `0.05%` seeded ETH/Stock v4 pools.
-  - Next.js 14 frontend at [`https://bulldot.xyz`](https://bulldot.xyz) pointing to Base Sepolia V5 contracts.
+  - Next.js 14 frontend at [`https://bulldot.xyz`](https://bulldot.xyz) pointing to Base Sepolia V5 contracts, with read-only US IP geo-gating (`geo_us` cookie from `x-vercel-ip-country`), one-time non-US attestation before first transaction, and a [`/terms`](web/src/app/terms/page.tsx) disclosure page (IP geolocation is a best-effort control, not a guarantee).
 - **Mocked on Testnet:**
   - `MockB20Registry`, compliance-mocked B20 stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`), and `MockEquityPriceFeed`.
 - **Pending for Base Mainnet (`8453`):**

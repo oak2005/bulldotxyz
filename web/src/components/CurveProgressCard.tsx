@@ -1,16 +1,38 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Flame, Rocket } from 'lucide-react';
-import { SpotlightCard } from './MotionPrimitives';
-import { TokenPair } from '../context/ProtocolContext';
+import { AlertTriangle, CheckCircle2, Flame, RefreshCw, Rocket } from 'lucide-react';
+import { SpotlightCard, TactileButton } from './MotionPrimitives';
+import { TokenPair, useProtocol, formatWalletError } from '../context/ProtocolContext';
+import { useUsRestriction } from '../context/UsRestrictionContext';
 
 interface CurveProgressCardProps {
   token: TokenPair;
 }
 
 export function CurveProgressCard({ token }: CurveProgressCardProps) {
+  const { executeRetryGraduation } = useProtocol();
+  const { isUsRestricted, restrictionTooltip, withAttestation } = useUsRestriction();
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+
+  const needsGraduationRetry = Boolean(token.pendingGraduation || token.pendingInstantPool);
+
+  const handleRetryGraduation = () => {
+    if (isUsRestricted) return;
+    withAttestation(async () => {
+      setIsRetrying(true);
+      setRetryError(null);
+      try {
+        await executeRetryGraduation(token.tokenAddress);
+      } catch (err: any) {
+        setRetryError(formatWalletError(err));
+      } finally {
+        setIsRetrying(false);
+      }
+    });
+  };
   const targetSh = token.targetShares > 0 ? token.targetShares : 40;
   const currentSh = token.isGraduated ? targetSh : Math.max(0, token.sharesAccumulated || 0);
   const rawPct = token.isGraduated ? 100 : Math.min(100, (currentSh / targetSh) * 100);
@@ -120,6 +142,44 @@ export function CurveProgressCard({ token }: CurveProgressCardProps) {
           <span className="font-mono">
             Auto-migrates 200M+ tokens + {token.pairedStockSymbol} at 100%
           </span>
+        </div>
+      )}
+
+      {needsGraduationRetry && (
+        <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-700/50 space-y-2.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start space-x-2 text-xs text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" strokeWidth={1.75} />
+              <span>
+                {token.pendingInstantPool
+                  ? 'Instant Uniswap v4 pool seeding is pending on-chain retry.'
+                  : 'Threshold met — Uniswap v4 pool graduation is pending permissionless retry.'}
+              </span>
+            </div>
+            <div title={isUsRestricted ? restrictionTooltip : undefined} className="shrink-0">
+              <TactileButton
+                variant="emerald"
+                disabled={isUsRestricted || isRetrying}
+                title={isUsRestricted ? restrictionTooltip : undefined}
+                onClick={handleRetryGraduation}
+                className="px-3 py-1.5 text-[11px] space-x-1.5 whitespace-nowrap"
+              >
+                {isRetrying ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                    <span>Retrying...</span>
+                  </>
+                ) : (
+                  <span>
+                    {token.pendingInstantPool ? 'Retry Pool Seed' : 'Retry Graduation'}
+                  </span>
+                )}
+              </TactileButton>
+            </div>
+          </div>
+          {retryError && (
+            <p className="text-[11px] text-red-300 font-mono">{retryError}</p>
+          )}
         </div>
       )}
     </SpotlightCard>

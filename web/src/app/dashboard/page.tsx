@@ -28,6 +28,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { useProtocol, TokenPair, formatWalletError } from '../../context/ProtocolContext';
+import { useUsRestriction } from '../../context/UsRestrictionContext';
 
 export default function DashboardPage() {
   const { isConnected, address } = useAccount();
@@ -45,6 +46,7 @@ export default function DashboardPage() {
     executeRedirectFees,
     executeRenounceManagement,
   } = useProtocol();
+  const { isUsRestricted, restrictionTooltip, withAttestation } = useUsRestriction();
 
   const explorerUrl = isSepolia ? 'https://sepolia.basescan.org' : 'https://basescan.org';
 
@@ -101,90 +103,102 @@ export default function DashboardPage() {
     0
   );
 
-  const handleClaim = async () => {
-    if (!currentToken || !canClaimFees) return;
-    setIsClaiming(true);
-    setErrorMessage(null);
+  const handleClaim = () => {
+    if (isUsRestricted || !currentToken || !canClaimFees) return;
+    withAttestation(async () => {
+      setIsClaiming(true);
+      setErrorMessage(null);
 
-    try {
-      const hash = currentToken.isTreasuryRedirected
-        ? await executeBurnFeesToTreasury(currentToken.tokenAddress)
-        : await executeClaimFees(currentToken.tokenAddress);
-      setLastTxHash(hash);
-      setTimeout(() => setLastTxHash(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setIsClaiming(false);
-    }
+      try {
+        const hash = currentToken.isTreasuryRedirected
+          ? await executeBurnFeesToTreasury(currentToken.tokenAddress)
+          : await executeClaimFees(currentToken.tokenAddress);
+        setLastTxHash(hash);
+        setTimeout(() => setLastTxHash(null), 8000);
+      } catch (err: any) {
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setIsClaiming(false);
+      }
+    });
   };
 
-  const handleSettleTreasury = async (tokenAddress: string) => {
-    setSettlingToken(tokenAddress);
-    setErrorMessage(null);
-    try {
-      const hash = await executeSettleTreasury(tokenAddress);
-      setLastTxHash(hash);
-      setTimeout(() => setLastTxHash(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setSettlingToken(null);
-    }
+  const handleSettleTreasury = (tokenAddress: string) => {
+    if (isUsRestricted) return;
+    withAttestation(async () => {
+      setSettlingToken(tokenAddress);
+      setErrorMessage(null);
+      try {
+        const hash = await executeSettleTreasury(tokenAddress);
+        setLastTxHash(hash);
+        setTimeout(() => setLastTxHash(null), 8000);
+      } catch (err: any) {
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setSettlingToken(null);
+      }
+    });
   };
 
-  const handleContributeTreasury = async (tokenAddress: string) => {
+  const handleContributeTreasury = (tokenAddress: string) => {
+    if (isUsRestricted) return;
     const rawAmt = contribAmounts[tokenAddress] || '0';
-    setContributingToken(tokenAddress);
-    setErrorMessage(null);
-    try {
-      const hash = await executeContributeToTreasury(tokenAddress, rawAmt);
-      setLastTxHash(hash);
-      setContribAmounts((prev) => ({ ...prev, [tokenAddress]: '' }));
-      setTimeout(() => setLastTxHash(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setContributingToken(null);
-    }
+    withAttestation(async () => {
+      setContributingToken(tokenAddress);
+      setErrorMessage(null);
+      try {
+        const hash = await executeContributeToTreasury(tokenAddress, rawAmt);
+        setLastTxHash(hash);
+        setContribAmounts((prev) => ({ ...prev, [tokenAddress]: '' }));
+        setTimeout(() => setLastTxHash(null), 8000);
+      } catch (err: any) {
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setContributingToken(null);
+      }
+    });
   };
 
-  const handleRedirect = async () => {
-    if (!newRecipient || !currentToken) return;
-    setIsRedirecting(true);
-    setErrorMessage(null);
+  const handleRedirect = () => {
+    if (isUsRestricted || !newRecipient || !currentToken) return;
+    withAttestation(async () => {
+      setIsRedirecting(true);
+      setErrorMessage(null);
 
-    try {
-      const hash = await executeRedirectFees(currentToken.tokenAddress, newRecipient);
-      setLastTxHash(hash);
-      setNewRecipient('');
-      setTimeout(() => setLastTxHash(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setIsRedirecting(false);
-    }
+      try {
+        const hash = await executeRedirectFees(currentToken.tokenAddress, newRecipient);
+        setLastTxHash(hash);
+        setNewRecipient('');
+        setTimeout(() => setLastTxHash(null), 8000);
+      } catch (err: any) {
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setIsRedirecting(false);
+      }
+    });
   };
 
-  const handleRenounce = async () => {
-    if (!currentToken) return;
-    const confirmed = window.confirm(
-      `Permanently renounce manager rights for $${currentToken.symbol}? Fee routing becomes immutable.`
-    );
-    if (!confirmed) return;
+  const handleRenounce = () => {
+    if (isUsRestricted || !currentToken) return;
+    withAttestation(async () => {
+      const confirmed = window.confirm(
+        `Permanently renounce manager rights for $${currentToken.symbol}? Fee routing becomes immutable.`
+      );
+      if (!confirmed) return;
 
-    setIsRenouncing(true);
-    setErrorMessage(null);
+      setIsRenouncing(true);
+      setErrorMessage(null);
 
-    try {
-      const hash = await executeRenounceManagement(currentToken.tokenAddress);
-      setLastTxHash(hash);
-      setTimeout(() => setLastTxHash(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setIsRenouncing(false);
-    }
+      try {
+        const hash = await executeRenounceManagement(currentToken.tokenAddress);
+        setLastTxHash(hash);
+        setTimeout(() => setLastTxHash(null), 8000);
+      } catch (err: any) {
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setIsRenouncing(false);
+      }
+    });
   };
 
   return (
@@ -355,26 +369,29 @@ export default function DashboardPage() {
                       <span>Mainnet Paused</span>
                     </TactileButton>
                   ) : (
-                    <TactileButton
-                      variant={currentToken.isTreasuryRedirected ? 'emerald' : 'primary'}
-                      disabled={!isConnected || isClaiming || !canClaimFees}
-                      onClick={handleClaim}
-                      className="w-full py-2.5 text-xs space-x-1.5"
-                    >
-                      {isClaiming ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
-                          <span>Confirming...</span>
-                        </>
-                      ) : currentToken.isTreasuryRedirected ? (
-                        <>
-                          <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          <span>Burn to Treasury (Permissionless)</span>
-                        </>
-                      ) : (
-                        <span>Claim Equity Fees</span>
-                      )}
-                    </TactileButton>
+                    <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                      <TactileButton
+                        variant={currentToken.isTreasuryRedirected ? 'emerald' : 'primary'}
+                        disabled={isUsRestricted || !isConnected || isClaiming || !canClaimFees}
+                        title={isUsRestricted ? restrictionTooltip : undefined}
+                        onClick={handleClaim}
+                        className="w-full py-2.5 text-xs space-x-1.5"
+                      >
+                        {isClaiming ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                            <span>Confirming...</span>
+                          </>
+                        ) : currentToken.isTreasuryRedirected ? (
+                          <>
+                            <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Burn to Treasury (Permissionless)</span>
+                          </>
+                        ) : (
+                          <span>Claim Equity Fees</span>
+                        )}
+                      </TactileButton>
+                    </div>
                   )}
                 </SpotlightCard>
               </div>
@@ -463,31 +480,37 @@ export default function DashboardPage() {
                           Wallet is not token manager ({currentToken.tokenManager?.slice(0, 6)}...{currentToken.tokenManager?.slice(-4)}).
                         </div>
                       )}
-                      <TactileButton
-                        variant="primary"
-                        disabled={!isConnected || !isTokenManager || isRedirecting || !newRecipient}
-                        onClick={handleRedirect}
-                        className="w-full py-3 text-xs space-x-2"
-                      >
-                        {isRedirecting ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
-                            <span>Confirming Redirection...</span>
-                          </>
-                        ) : (
-                          <span>Update Fee Recipient</span>
-                        )}
-                      </TactileButton>
+                      <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                        <TactileButton
+                          variant="primary"
+                          disabled={isUsRestricted || !isConnected || !isTokenManager || isRedirecting || !newRecipient}
+                          title={isUsRestricted ? restrictionTooltip : undefined}
+                          onClick={handleRedirect}
+                          className="w-full py-3 text-xs space-x-2"
+                        >
+                          {isRedirecting ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                              <span>Confirming Redirection...</span>
+                            </>
+                          ) : (
+                            <span>Update Fee Recipient</span>
+                          )}
+                        </TactileButton>
+                      </div>
 
-                      <TactileButton
-                        variant="danger"
-                        disabled={!isConnected || !isTokenManager || isRenouncing}
-                        onClick={handleRenounce}
-                        className="w-full py-2.5 text-xs space-x-1.5"
-                      >
-                        <Lock className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        <span>Renounce Manager Rights Forever</span>
-                      </TactileButton>
+                      <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                        <TactileButton
+                          variant="danger"
+                          disabled={isUsRestricted || !isConnected || !isTokenManager || isRenouncing}
+                          title={isUsRestricted ? restrictionTooltip : undefined}
+                          onClick={handleRenounce}
+                          className="w-full py-2.5 text-xs space-x-1.5"
+                        >
+                          <Lock className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          <span>Renounce Manager Rights Forever</span>
+                        </TactileButton>
+                      </div>
                     </>
                   )}
                 </div>
@@ -607,25 +630,30 @@ export default function DashboardPage() {
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                          <TactileButton
-                            variant="emerald"
-                            disabled={!isConnected || pendingBal <= 0 || settlingToken === token.tokenAddress}
-                            onClick={() => handleSettleTreasury(token.tokenAddress)}
-                            className="flex-1 py-2 text-xs space-x-1"
-                          >
-                            {settlingToken === token.tokenAddress ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
-                            ) : (
-                              <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            )}
-                            <span>Settle Pending</span>
-                          </TactileButton>
+                          <div className="flex-1 flex" title={isUsRestricted ? restrictionTooltip : undefined}>
+                            <TactileButton
+                              variant="emerald"
+                              disabled={isUsRestricted || !isConnected || pendingBal <= 0 || settlingToken === token.tokenAddress}
+                              title={isUsRestricted ? restrictionTooltip : undefined}
+                              onClick={() => handleSettleTreasury(token.tokenAddress)}
+                              className="w-full py-2 text-xs space-x-1"
+                            >
+                              {settlingToken === token.tokenAddress ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                              ) : (
+                                <Flame className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              )}
+                              <span>Settle Pending</span>
+                            </TactileButton>
+                          </div>
 
                           <div className="flex items-center gap-1.5 flex-1">
                             <input
                               type="number"
                               min="0"
                               step="0.1"
+                              disabled={isUsRestricted}
+                              title={isUsRestricted ? restrictionTooltip : undefined}
                               placeholder={`+ ${token.pairedStockSymbol}`}
                               value={contribAmounts[token.tokenAddress] || ''}
                               onChange={(e) =>
@@ -634,21 +662,25 @@ export default function DashboardPage() {
                                   [token.tokenAddress]: e.target.value,
                                 }))
                               }
-                              className="w-24 px-2.5 py-2 rounded-lg bg-[#080B10] border border-white/[0.08] text-xs font-mono text-white focus:outline-none focus:border-[#00E599]"
+                              className="w-24 px-2.5 py-2 rounded-lg bg-[#080B10] border border-white/[0.08] text-xs font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
                             />
-                            <TactileButton
-                              variant="secondary"
-                              disabled={
-                                !isConnected ||
-                                !(parseFloat(contribAmounts[token.tokenAddress] || '0') > 0) ||
-                                contributingToken === token.tokenAddress
-                              }
-                              onClick={() => handleContributeTreasury(token.tokenAddress)}
-                              className="px-3 py-2 text-xs space-x-1"
-                            >
-                              <Coins className="w-3.5 h-3.5 text-[#00E599]" strokeWidth={1.6} />
-                              <span>Fund</span>
-                            </TactileButton>
+                            <span title={isUsRestricted ? restrictionTooltip : undefined}>
+                              <TactileButton
+                                variant="secondary"
+                                disabled={
+                                  isUsRestricted ||
+                                  !isConnected ||
+                                  !(parseFloat(contribAmounts[token.tokenAddress] || '0') > 0) ||
+                                  contributingToken === token.tokenAddress
+                                }
+                                title={isUsRestricted ? restrictionTooltip : undefined}
+                                onClick={() => handleContributeTreasury(token.tokenAddress)}
+                                className="px-3 py-2 text-xs space-x-1"
+                              >
+                                <Coins className="w-3.5 h-3.5 text-[#00E599]" strokeWidth={1.6} />
+                                <span>Fund</span>
+                              </TactileButton>
+                            </span>
                           </div>
                         </div>
                       </SpotlightCard>

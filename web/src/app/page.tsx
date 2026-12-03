@@ -45,6 +45,7 @@ import { useAccount, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { zeroAddress } from 'viem';
 import { useProtocol, TokenPair, SwapQuoteResult } from '../context/ProtocolContext';
+import { useUsRestriction } from '../context/UsRestrictionContext';
 
 function SwapContent() {
   const { isConnected } = useAccount();
@@ -66,6 +67,7 @@ function SwapContent() {
     executeSwap,
     setIsFaucetOpen,
   } = useProtocol();
+  const { isUsRestricted, restrictionTooltip, withAttestation } = useUsRestriction();
 
   const requestedPair = searchParams.get('pair');
   const [activeToken, setActiveToken] = useState<TokenPair | null>(null);
@@ -222,7 +224,8 @@ function SwapContent() {
     }
   };
 
-  const handleSwap = async () => {
+  const handleSwap = () => {
+    if (isUsRestricted) return;
     if (!activeToken || parsedFrom <= 0 || parsedFrom > userPayingBalance || exceedsMaxWallet) return;
     if (useEthRoute && !isEthPoolSeeded) {
       setErrorMessage(`ETH/${activeStock.symbol} Uniswap v4 pool is not seeded yet. Switch to Direct ${activeStock.symbol} or seed the pool.`);
@@ -230,39 +233,41 @@ function SwapContent() {
     }
     setErrorMessage(null);
 
-    try {
-      if (isTokenToStock || !useEthRoute) {
-        const assetToApprove = isTokenToStock
-          ? activeToken.tokenAddress
-          : activeStock.address[baseSepolia.id];
-        setTxState('APPROVING');
-        await executeApproval(assetToApprove, fromAmount);
-      } else {
-        await executeApproval(zeroAddress, fromAmount);
+    withAttestation(async () => {
+      try {
+        if (isTokenToStock || !useEthRoute) {
+          const assetToApprove = isTokenToStock
+            ? activeToken.tokenAddress
+            : activeStock.address[baseSepolia.id];
+          setTxState('APPROVING');
+          await executeApproval(assetToApprove, fromAmount);
+        } else {
+          await executeApproval(zeroAddress, fromAmount);
+        }
+
+        const quotedWei = onChainQuote?.amountOutWei || BigInt(0);
+        const slippageFactor = BigInt(Math.max(0, Math.round(10_000 - effectiveSlippage * 100)));
+        const minAmountOutWei = (quotedWei * slippageFactor) / BigInt(10_000);
+
+        setTxState('SWAPPING');
+        const hash = await executeSwap({
+          tokenAddress: activeToken.tokenAddress,
+          stockAddress: activeStock.address[baseSepolia.id],
+          fromAmount,
+          minAmountOutWei,
+          isTokenToStock,
+          useEthRoute,
+        });
+
+        setLastTxHash(hash);
+        setTxState('CONFIRMED');
+        setTimeout(() => setTxState('IDLE'), 8000);
+      } catch (err: any) {
+        console.error('Swap failed:', err);
+        setErrorMessage(err?.message || 'Transaction was rejected or failed.');
+        setTxState('IDLE');
       }
-
-      const quotedWei = onChainQuote?.amountOutWei || BigInt(0);
-      const slippageFactor = BigInt(Math.max(0, Math.round(10_000 - effectiveSlippage * 100)));
-      const minAmountOutWei = (quotedWei * slippageFactor) / BigInt(10_000);
-
-      setTxState('SWAPPING');
-      const hash = await executeSwap({
-        tokenAddress: activeToken.tokenAddress,
-        stockAddress: activeStock.address[baseSepolia.id],
-        fromAmount,
-        minAmountOutWei,
-        isTokenToStock,
-        useEthRoute,
-      });
-
-      setLastTxHash(hash);
-      setTxState('CONFIRMED');
-      setTimeout(() => setTxState('IDLE'), 8000);
-    } catch (err: any) {
-      console.error('Swap failed:', err);
-      setErrorMessage(err?.message || 'Transaction was rejected or failed.');
-      setTxState('IDLE');
-    }
+    });
   };
 
   const explorerUrl = isSepolia ? 'https://sepolia.basescan.org' : 'https://basescan.org';
@@ -914,7 +919,18 @@ function SwapContent() {
 
                 {/* Tactile Swap Action */}
                 <div>
-                  {!isConnected ? (
+                  {isUsRestricted ? (
+                    <div title={restrictionTooltip} data-testid="swap-disabled-us">
+                      <TactileButton
+                        disabled
+                        variant="secondary"
+                        title={restrictionTooltip}
+                        className="w-full py-3.5 text-xs"
+                      >
+                        Read-Only Mode (Disabled for US Persons)
+                      </TactileButton>
+                    </div>
+                  ) : !isConnected ? (
                     <TactileButton disabled variant="secondary" className="w-full py-3.5 text-xs">
                       Connect Wallet to Trade
                     </TactileButton>
@@ -933,14 +949,20 @@ function SwapContent() {
                         Insufficient {isTokenToStock ? activeToken.symbol : baseAssetSymbol} Balance
                       </TactileButton>
                       {!isTokenToStock && !useEthRoute && isSepolia && (
-                        <TactileButton
-                          variant="emerald"
-                          onClick={() => setIsFaucetOpen(true)}
-                          className="w-full py-2.5 text-xs space-x-1.5"
-                        >
-                          <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          <span>Claim Free {activeStock.symbol}</span>
-                        </TactileButton>
+                        <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                          <TactileButton
+                            variant="emerald"
+                            disabled={isUsRestricted}
+                            title={isUsRestricted ? restrictionTooltip : undefined}
+                            onClick={() => {
+                              if (!isUsRestricted) setIsFaucetOpen(true);
+                            }}
+                            className="w-full py-2.5 text-xs space-x-1.5"
+                          >
+                            <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Claim Free {activeStock.symbol}</span>
+                          </TactileButton>
+                        </div>
                       )}
                     </div>
                   ) : activeToken.hasActiveLiquidity === false ? (
@@ -952,12 +974,14 @@ function SwapContent() {
                       Exceeds {((activeToken.maxWalletBps || 200) / 100).toFixed(1)}% Max-Wallet Cap — Lower Amount
                     </TactileButton>
                   ) : (
-                    <TactileButton
-                      variant={useEthRoute ? 'emerald' : 'primary'}
-                      disabled={parsedFrom <= 0 || isQuoting || rawToAmount <= 0 || txState !== 'IDLE' || (useEthRoute && !isEthPoolSeeded)}
-                      onClick={handleSwap}
-                      className="w-full py-3.5 text-xs space-x-2"
-                    >
+                    <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                      <TactileButton
+                        variant={useEthRoute ? 'emerald' : 'primary'}
+                        disabled={isUsRestricted || parsedFrom <= 0 || isQuoting || rawToAmount <= 0 || txState !== 'IDLE' || (useEthRoute && !isEthPoolSeeded)}
+                        title={isUsRestricted ? restrictionTooltip : undefined}
+                        onClick={handleSwap}
+                        className="w-full py-3.5 text-xs space-x-2"
+                      >
                       {txState === 'APPROVING' && (
                         <>
                           <RefreshCw className="w-4 h-4 animate-spin" strokeWidth={1.75} />
@@ -980,7 +1004,8 @@ function SwapContent() {
                         </span>
                       )}
                       {txState === 'CONFIRMED' && <span>Trade Confirmed On-Chain</span>}
-                    </TactileButton>
+                      </TactileButton>
+                    </div>
                   )}
                 </div>
               </SpotlightCard>

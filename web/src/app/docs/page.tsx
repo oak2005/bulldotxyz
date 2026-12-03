@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
@@ -336,7 +337,10 @@ export default function DocsPage() {
                   <div className="p-4 rounded-xl bg-[#080B10] border border-white/[0.07] space-y-1.5">
                     <div className="text-white font-semibold">B20 Policy &amp; US-Person Rules</div>
                     <p className="text-muted leading-relaxed">
-                      Coinbase B20 tokenized stocks enforce on-chain <span className="font-mono text-ink">isAuthorized()</span> transfer policies and US-person / jurisdictional restrictions. Blocked addresses revert with <span className="font-mono text-ink">AddressBlocked</span>, while blocked fee recipients safely buffer yields in <span className="font-mono text-ink">BulldotFeeVault</span>.
+                      Coinbase B20 tokenized stocks enforce on-chain <span className="font-mono text-ink">isAuthorized()</span> transfer policies and US-person / jurisdictional restrictions. Blocked addresses revert with <span className="font-mono text-ink">AddressBlocked</span>, while blocked fee recipients safely buffer yields in <span className="font-mono text-ink">BulldotFeeVault</span>. On this testnet web UI, detected US IP addresses are locked to read-only mode (all transacting buttons disabled) and other users complete a one-time non-US attestation before transacting. IP geolocation is a best-effort control, not a guarantee.{' '}
+                      <Link href="/terms" className="text-[#00E599] hover:underline font-medium">
+                        Read Terms &amp; Disclosures →
+                      </Link>
                     </p>
                   </div>
 

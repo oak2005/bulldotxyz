@@ -27,6 +27,7 @@ import { createConfig, WagmiProvider, http, fallback } from 'wagmi';
 import { base, baseSepolia } from 'wagmi/chains';
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { ProtocolProvider } from './context/ProtocolContext';
+import { UsRestrictionProvider } from './context/UsRestrictionContext';
 
 const walletConnectProjectId =
   process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'a0b9435b866504a29a07119ff339e802';
@@ -113,9 +114,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
             fontStack: 'system',
           })}
         >
-          <ProtocolProvider>
-            {children}
-          </ProtocolProvider>
+          <UsRestrictionProvider>
+            <ProtocolProvider>
+              {children}
+            </ProtocolProvider>
+          </UsRestrictionProvider>
         </RainbowKitProvider>
       </QueryClientProvider>
     </WagmiProvider>

@@ -8,6 +8,7 @@ import { Check, ChevronDown, ChevronUp, Droplets, Rocket, ArrowRightLeft, Wallet
 import { useAccount, useChainId } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { useProtocol } from '../context/ProtocolContext';
+import { useUsRestriction } from '../context/UsRestrictionContext';
 import { snappySpring, TactileButton, TactileLink } from './MotionPrimitives';
 
 export function OnboardingGuide() {
@@ -21,6 +22,7 @@ export function OnboardingGuide() {
     communityTokens,
     setIsFaucetOpen,
   } = useProtocol();
+  const { isUsRestricted, restrictionTooltip } = useUsRestriction();
 
   const [collapsed, setCollapsed] = useState(false);
 
@@ -93,14 +95,20 @@ export function OnboardingGuide() {
           {!isConnected ? (
             <ConnectButton chainStatus="none" showBalance={false} label="Connect Wallet" />
           ) : !hasGasOrStocks ? (
-            <TactileButton
-              variant="emerald"
-              onClick={() => setIsFaucetOpen(true)}
-              className="px-3 py-1.5 text-[11px] space-x-1.5"
-            >
-              <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Claim Test Stock</span>
-            </TactileButton>
+            <div title={isUsRestricted ? restrictionTooltip : undefined}>
+              <TactileButton
+                variant="emerald"
+                disabled={isUsRestricted}
+                title={isUsRestricted ? restrictionTooltip : undefined}
+                onClick={() => {
+                  if (!isUsRestricted) setIsFaucetOpen(true);
+                }}
+                className="px-3 py-1.5 text-[11px] space-x-1.5"
+              >
+                <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Claim Test Stock</span>
+              </TactileButton>
+            </div>
           ) : !hasPoolOnChain ? (
             <TactileLink href="/launch" variant="primary" className="px-3 py-1.5 text-[11px] space-x-1.5">
               <Rocket className="w-3.5 h-3.5" strokeWidth={1.75} />

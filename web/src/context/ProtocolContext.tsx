@@ -33,6 +33,7 @@ import {
   ROUTER_ABI,
   STOCK_ABI,
 } from '../config/abis';
+import { useUsRestriction } from './UsRestrictionContext';
 
 export const TESTNET_TREASURY_ADDRESS = '0xc96147c68ca8e153e70B3bC4745b8d974bDd212A';
 export const DEAD_ADDRESS = '0x000000000000000000000000000000000000dEaD' as const;
@@ -85,6 +86,8 @@ export interface TokenPair {
   isManagerRenounced?: boolean;
   isTreasuryRedirected?: boolean;
   hasActiveLiquidity?: boolean;
+  pendingGraduation?: boolean;
+  pendingInstantPool?: boolean;
   claimableRawFees?: number;
   totalCollectedRawFees?: number;
   treasuryBurnedShares?: number;
@@ -161,6 +164,7 @@ interface ProtocolContextType {
   executeContributeToTreasury: (tokenIdentifier: string, rawAmount: string) => Promise<string>;
   executeRedirectFees: (tokenIdentifier: string, newRecipient: string) => Promise<string>;
   executeRenounceManagement: (tokenIdentifier: string) => Promise<string>;
+  executeRetryGraduation: (tokenIdentifier: string) => Promise<string>;
   isFaucetOpen: boolean;
   setIsFaucetOpen: (open: boolean) => void;
   faucetSuccessMsg: string | null;
@@ -302,6 +306,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
   const { switchChainAsync } = useSwitchChain();
   const publicClient = usePublicClient({ chainId: baseSepolia.id });
   const { writeContractAsync } = useWriteContract();
+  const { isUsRestricted } = useUsRestriction();
 
   const isMainnet = isConnected && chainId === base.id;
   const isSepolia = !isMainnet;
@@ -323,6 +328,9 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
   const sepoliaConfig = CONTRACT_CONFIGS[baseSepolia.id];
 
   const ensureSepoliaWallet = async () => {
+    if (isUsRestricted) {
+      throw new Error('This testnet demo is read-only and not available to US persons.');
+    }
     if (!isConnected || !address) {
       throw new Error('Please connect your wallet first.');
     }
@@ -643,6 +651,8 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
             let volumeB20 = 0;
             let pricePoints: PricePoint[] = [];
             let hasActiveLiquidity = true;
+            let pendingGraduation = false;
+            let pendingInstantPool = false;
 
             if (curveAddr !== zeroAddress) {
               const [
@@ -652,6 +662,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                 curveMaxWalletRaw,
                 liquidityData,
                 initVirtRaw,
+                pendingGradRaw,
               ] = await Promise.all([
                 publicClient.readContract({
                   address: curveAddr,
@@ -685,7 +696,16 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
                     functionName: 'initialVirtualShares',
                   })
                   .catch(() => BigInt(0)),
+                publicClient
+                  .readContract({
+                    address: curveAddr,
+                    abi: BONDING_CURVE_ABI,
+                    functionName: 'pendingGraduation',
+                  })
+                  .catch(() => false),
               ]);
+
+              pendingGraduation = Boolean(pendingGradRaw);
 
               pairedStockAddr = stockAddr;
               creator = curveCreator;
@@ -732,14 +752,25 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               mode = 'INSTANT';
               isGraduated = true;
 
-              const directStock = await publicClient
-                .readContract({
-                  address: sepoliaConfig.factory,
-                  abi: FACTORY_ABI,
-                  functionName: 'tokenToStock',
-                  args: [tokenAddr],
-                })
-                .catch(() => zeroAddress);
+              const [directStock, instantPendingRaw] = await Promise.all([
+                publicClient
+                  .readContract({
+                    address: sepoliaConfig.factory,
+                    abi: FACTORY_ABI,
+                    functionName: 'tokenToStock',
+                    args: [tokenAddr],
+                  })
+                  .catch(() => zeroAddress),
+                publicClient
+                  .readContract({
+                    address: sepoliaConfig.factory,
+                    abi: FACTORY_ABI,
+                    functionName: 'pendingInstantPool',
+                    args: [tokenAddr],
+                  })
+                  .catch(() => false),
+              ]);
+              pendingInstantPool = Boolean(instantPendingRaw);
 
               if (directStock && directStock !== zeroAddress) {
                 pairedStockAddr = directStock;
@@ -955,6 +986,8 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
               isManagerRenounced: vaultManager === zeroAddress,
               isTreasuryRedirected: isDead || treasuryShareBps > 0,
               hasActiveLiquidity,
+              pendingGraduation,
+              pendingInstantPool,
               claimableRawFees: pendingRaw,
               totalCollectedRawFees: totalReceived,
               treasuryBurnedShares: isDead ? rawClaimed : treasuryPurchasedShares,
@@ -1623,6 +1656,33 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const executeRetryGraduation = async (tokenIdentifier: string): Promise<string> => {
+    await ensureSepoliaWallet();
+    const token = resolveToken(tokenIdentifier);
+    try {
+      const hash =
+        token.curveAddress !== zeroAddress
+          ? await writeContractAsync({
+              chainId: baseSepolia.id,
+              address: token.curveAddress,
+              abi: BONDING_CURVE_ABI,
+              functionName: 'graduate',
+            })
+          : await writeContractAsync({
+              chainId: baseSepolia.id,
+              address: sepoliaConfig.factory,
+              abi: FACTORY_ABI,
+              functionName: 'retryInstantPool',
+              args: [token.tokenAddress],
+            });
+      await publicClient!.waitForTransactionReceipt({ hash });
+      await refreshProtocolState();
+      return hash;
+    } catch (err) {
+      throw new Error(formatWalletError(err));
+    }
+  };
+
   return (
     <ProtocolContext.Provider
       value={{
@@ -1650,6 +1710,7 @@ export function ProtocolProvider({ children }: { children: React.ReactNode }) {
         executeContributeToTreasury,
         executeRedirectFees,
         executeRenounceManagement,
+        executeRetryGraduation,
         isFaucetOpen,
         setIsFaucetOpen,
         faucetSuccessMsg,

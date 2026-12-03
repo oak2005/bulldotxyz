@@ -26,6 +26,7 @@ import {
 import { useAccount, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { useProtocol, TokenPair, formatWalletError } from '../../context/ProtocolContext';
+import { useUsRestriction } from '../../context/UsRestrictionContext';
 
 export default function LaunchPage() {
   const { isConnected } = useAccount();
@@ -40,6 +41,7 @@ export default function LaunchPage() {
     executeLaunch,
     setIsFaucetOpen,
   } = useProtocol();
+  const { isUsRestricted, restrictionTooltip, withAttestation } = useUsRestriction();
 
   const explorerUrl = isSepolia ? 'https://sepolia.basescan.org' : 'https://basescan.org';
 
@@ -75,40 +77,43 @@ export default function LaunchPage() {
   const parsedDeposit = parseFloat(initialDeposit) || 0;
   const hasEnoughDeposit = mode !== 'INSTANT' || userStockBalance >= parsedDeposit;
 
-  const handleLaunch = async () => {
+  const handleLaunch = () => {
+    if (isUsRestricted) return;
     if (!tokenName || !tokenSymbol) return;
     if (mode === 'INSTANT' && !hasEnoughDeposit) return;
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
+    withAttestation(async () => {
+      setIsSubmitting(true);
+      setErrorMessage(null);
 
-    try {
-      const treasuryBps =
-        feeDestination === 'STOCK_TREASURY' || (feeDestination === 'CUSTOM' && treasurySharePct > 0)
-          ? Math.round(treasurySharePct * 100)
-          : 0;
+      try {
+        const treasuryBps =
+          feeDestination === 'STOCK_TREASURY' || (feeDestination === 'CUSTOM' && treasurySharePct > 0)
+            ? Math.round(treasurySharePct * 100)
+            : 0;
 
-      const result = await executeLaunch({
-        name: tokenName,
-        symbol: tokenSymbol,
-        stockSymbol: selectedStock.symbol,
-        mode,
-        initialDeposit: mode === 'INSTANT' ? parsedDeposit : 0,
-        creatorFeeBps: Math.round(creatorFee * 100),
-        antiDumpMode,
-        feeDestination,
-        customRecipient: feeDestination === 'CUSTOM' ? customRecipient : undefined,
-        treasuryShareBps: treasuryBps,
-      });
+        const result = await executeLaunch({
+          name: tokenName,
+          symbol: tokenSymbol,
+          stockSymbol: selectedStock.symbol,
+          mode,
+          initialDeposit: mode === 'INSTANT' ? parsedDeposit : 0,
+          creatorFeeBps: Math.round(creatorFee * 100),
+          antiDumpMode,
+          feeDestination,
+          customRecipient: feeDestination === 'CUSTOM' ? customRecipient : undefined,
+          treasuryShareBps: treasuryBps,
+        });
 
-      setDeployedTx(result.txHash);
-      setDeployedToken(result.token);
-    } catch (err: any) {
-      console.error('Launch failed:', err);
-      setErrorMessage(formatWalletError(err));
-    } finally {
-      setIsSubmitting(false);
-    }
+        setDeployedTx(result.txHash);
+        setDeployedToken(result.token);
+      } catch (err: any) {
+        console.error('Launch failed:', err);
+        setErrorMessage(formatWalletError(err));
+      } finally {
+        setIsSubmitting(false);
+      }
+    });
   };
 
   return (
@@ -346,13 +351,19 @@ export default function LaunchPage() {
                   Bal: {userStockBalance.toFixed(2)} {selectedStock.symbol}
                 </span>
                 {isSepolia && (
-                  <button
-                    type="button"
-                    onClick={() => setIsFaucetOpen(true)}
-                    className="text-[#00E599] underline font-semibold"
-                  >
-                    +Faucet
-                  </button>
+                  <span title={isUsRestricted ? restrictionTooltip : undefined}>
+                    <button
+                      type="button"
+                      disabled={isUsRestricted}
+                      title={isUsRestricted ? restrictionTooltip : undefined}
+                      onClick={() => {
+                        if (!isUsRestricted) setIsFaucetOpen(true);
+                      }}
+                      className="text-[#00E599] underline font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      +Faucet
+                    </button>
+                  </span>
                 )}
               </div>
             </div>
@@ -500,7 +511,18 @@ export default function LaunchPage() {
 
         {/* Submit */}
         <div>
-          {!isConnected ? (
+          {isUsRestricted ? (
+            <div title={restrictionTooltip} data-testid="launch-disabled-us">
+              <TactileButton
+                disabled
+                variant="secondary"
+                title={restrictionTooltip}
+                className="w-full py-4 text-xs"
+              >
+                Launch Disabled (Read-Only for US Persons)
+              </TactileButton>
+            </div>
+          ) : !isConnected ? (
             <TactileButton disabled variant="secondary" className="w-full py-4 text-xs">
               Connect Wallet to Deploy On-Chain
             </TactileButton>
@@ -518,24 +540,27 @@ export default function LaunchPage() {
               Insufficient {selectedStock.symbol} Balance for Deposit
             </TactileButton>
           ) : (
-            <TactileButton
-              variant="emerald"
-              disabled={isSubmitting || !tokenName || !tokenSymbol}
-              onClick={handleLaunch}
-              className="w-full py-4 text-xs space-x-2"
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" strokeWidth={1.75} />
-                  <span>Confirming Deployment on Base Sepolia...</span>
-                </>
-              ) : (
-                <>
-                  <Rocket className="w-4 h-4" strokeWidth={1.75} />
-                  <span>Deploy {tokenSymbol ? `$${tokenSymbol}` : 'Token'} On-Chain</span>
-                </>
-              )}
-            </TactileButton>
+            <div title={isUsRestricted ? restrictionTooltip : undefined}>
+              <TactileButton
+                variant="emerald"
+                disabled={isUsRestricted || isSubmitting || !tokenName || !tokenSymbol}
+                title={isUsRestricted ? restrictionTooltip : undefined}
+                onClick={handleLaunch}
+                className="w-full py-4 text-xs space-x-2"
+              >
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                    <span>Confirming Deployment on Base Sepolia...</span>
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Deploy {tokenSymbol ? `$${tokenSymbol}` : 'Token'} On-Chain</span>
+                  </>
+                )}
+              </TactileButton>
+            </div>
           )}
         </div>
       </SpotlightCard>

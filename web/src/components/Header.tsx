@@ -20,8 +20,10 @@ import {
   Building2,
   ArrowRightLeft,
   BookOpen,
+  ShieldAlert,
 } from 'lucide-react';
 import { useProtocol } from '../context/ProtocolContext';
+import { useUsRestriction, US_RESTRICTION_BANNER_TEXT } from '../context/UsRestrictionContext';
 import { BulldotLogo, BaseNetworkMark, StockEquityBadge } from './BrandAssets';
 import { TactileButton, snappySpring, gentleSpring } from './MotionPrimitives';
 
@@ -40,6 +42,7 @@ export function Header() {
     faucetSuccessMsg,
     faucetTxHash,
   } = useProtocol();
+  const { isUsRestricted, restrictionTooltip, withAttestation } = useUsRestriction();
 
   const isSepolia = chainId === baseSepolia.id;
   const isMainnet = chainId === base.id;
@@ -51,35 +54,41 @@ export function Header() {
   const [claimingProgress, setClaimingProgress] = useState<string | null>(null);
   const [faucetError, setFaucetError] = useState<string | null>(null);
 
-  const handleSingleFaucetClaim = async () => {
-    setIsClaimingFaucet(true);
-    setFaucetError(null);
-    setClaimingProgress(`Confirm +100 ${selectedStock} in wallet...`);
-    try {
-      await claimFaucet(selectedStock);
-    } catch (err: any) {
-      setFaucetError(err?.message || 'Faucet claim failed.');
-    } finally {
-      setIsClaimingFaucet(false);
-      setClaimingProgress(null);
-    }
+  const handleSingleFaucetClaim = () => {
+    if (isUsRestricted) return;
+    withAttestation(async () => {
+      setIsClaimingFaucet(true);
+      setFaucetError(null);
+      setClaimingProgress(`Confirm +100 ${selectedStock} in wallet...`);
+      try {
+        await claimFaucet(selectedStock);
+      } catch (err: any) {
+        setFaucetError(err?.message || 'Faucet claim failed.');
+      } finally {
+        setIsClaimingFaucet(false);
+        setClaimingProgress(null);
+      }
+    });
   };
 
-  const handleBatchFaucetClaim = async () => {
-    const syms = ['bCOIN', 'bNVDA', 'bAAPL', 'bTSLA'];
-    setIsClaimingFaucet(true);
-    setFaucetError(null);
-    try {
-      for (let i = 0; i < syms.length; i++) {
-        setClaimingProgress(`Claiming ${syms[i]} (${i + 1}/4) in wallet...`);
-        await claimFaucet(syms[i]);
+  const handleBatchFaucetClaim = () => {
+    if (isUsRestricted) return;
+    withAttestation(async () => {
+      const syms = ['bCOIN', 'bNVDA', 'bAAPL', 'bTSLA'];
+      setIsClaimingFaucet(true);
+      setFaucetError(null);
+      try {
+        for (let i = 0; i < syms.length; i++) {
+          setClaimingProgress(`Claiming ${syms[i]} (${i + 1}/4) in wallet...`);
+          await claimFaucet(syms[i]);
+        }
+      } catch (err: any) {
+        setFaucetError(err?.message || 'Starter pack interrupted or cancelled.');
+      } finally {
+        setIsClaimingFaucet(false);
+        setClaimingProgress(null);
       }
-    } catch (err: any) {
-      setFaucetError(err?.message || 'Starter pack interrupted or cancelled.');
-    } finally {
-      setIsClaimingFaucet(false);
-      setClaimingProgress(null);
-    }
+    });
   };
 
   const navLinks = [
@@ -92,6 +101,33 @@ export function Header() {
 
   return (
     <>
+      {/* Persistent US Person Read-Only Restriction Banner */}
+      <AnimatePresence>
+        {isUsRestricted && (
+          <motion.div
+            data-testid="us-restriction-banner"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={gentleSpring}
+            className="bg-amber-950/95 border-b border-amber-700/70 text-amber-100 px-4 py-2 text-xs z-50 overflow-hidden"
+          >
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center space-x-2">
+                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" strokeWidth={1.75} />
+                <span>{US_RESTRICTION_BANNER_TEXT}</span>
+              </div>
+              <Link
+                href="/terms"
+                className="text-[11px] font-semibold text-amber-300 hover:text-white underline whitespace-nowrap"
+              >
+                Terms &amp; Disclosures
+              </Link>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Persistent Mainnet Paused or Wrong Network Banner */}
       <AnimatePresence>
         {isMainnet && (
@@ -196,17 +232,33 @@ export function Header() {
           {/* Right Actions */}
           <div className="flex items-center space-x-1.5 sm:space-x-2.5 shrink-0">
             {isSepolia && (
-              <motion.button
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
-                transition={snappySpring}
-                onClick={() => setIsFaucetOpen(true)}
-                className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[#00E599]/10 text-[#00E599] border border-[#00E599]/30 hover:bg-[#00E599]/15 transition-colors"
-                title="Claim free Base Sepolia testnet stocks (bCOIN, bNVDA, bAAPL, bTSLA)"
+              <span
+                className="hidden sm:inline-flex"
+                title={
+                  isUsRestricted
+                    ? restrictionTooltip
+                    : 'Claim free Base Sepolia testnet stocks (bCOIN, bNVDA, bAAPL, bTSLA)'
+                }
               >
-                <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Stock Faucet</span>
-              </motion.button>
+                <motion.button
+                  whileHover={isUsRestricted ? undefined : { y: -1 }}
+                  whileTap={isUsRestricted ? undefined : { scale: 0.97 }}
+                  transition={snappySpring}
+                  disabled={isUsRestricted}
+                  onClick={() => {
+                    if (!isUsRestricted) setIsFaucetOpen(true);
+                  }}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[#00E599]/10 text-[#00E599] border border-[#00E599]/30 hover:bg-[#00E599]/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#00E599]/10"
+                  title={
+                    isUsRestricted
+                      ? restrictionTooltip
+                      : 'Claim free Base Sepolia testnet stocks (bCOIN, bNVDA, bAAPL, bTSLA)'
+                  }
+                >
+                  <Droplets className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Stock Faucet</span>
+                </motion.button>
+              </span>
             )}
 
             {/* Network Pill */}
@@ -310,17 +362,22 @@ export function Header() {
               </div>
 
               {isSepolia && (
-                <TactileButton
-                  variant="emerald"
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    setIsFaucetOpen(true);
-                  }}
-                  className="w-full py-2.5 text-xs space-x-2"
-                >
-                  <Droplets className="w-4 h-4" strokeWidth={1.75} />
-                  <span>Open Testnet Stock Faucet</span>
-                </TactileButton>
+                <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                  <TactileButton
+                    variant="emerald"
+                    disabled={isUsRestricted}
+                    title={isUsRestricted ? restrictionTooltip : undefined}
+                    onClick={() => {
+                      if (isUsRestricted) return;
+                      setIsMobileMenuOpen(false);
+                      setIsFaucetOpen(true);
+                    }}
+                    className="w-full py-2.5 text-xs space-x-2"
+                  >
+                    <Droplets className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Open Testnet Stock Faucet</span>
+                  </TactileButton>
+                </div>
               )}
             </motion.div>
           )}
@@ -454,30 +511,38 @@ export function Header() {
 
               {/* Actions */}
               <div className="pt-1 space-y-2">
-                <TactileButton
-                  variant="emerald"
-                  disabled={!isConnected || isClaimingFaucet}
-                  onClick={handleSingleFaucetClaim}
-                  className="w-full py-3 text-xs space-x-2"
-                >
-                  <Droplets className="w-4 h-4" strokeWidth={1.75} />
-                  <span>
-                    {!isConnected
-                      ? 'Connect Wallet to Claim'
-                      : claimingProgress
-                      ? claimingProgress
-                      : `Claim +100 ${selectedStock} On-Chain`}
-                  </span>
-                </TactileButton>
+                <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                  <TactileButton
+                    variant="emerald"
+                    disabled={isUsRestricted || !isConnected || isClaimingFaucet}
+                    title={isUsRestricted ? restrictionTooltip : undefined}
+                    onClick={handleSingleFaucetClaim}
+                    className="w-full py-3 text-xs space-x-2"
+                  >
+                    <Droplets className="w-4 h-4" strokeWidth={1.75} />
+                    <span>
+                      {isUsRestricted
+                        ? 'Faucet Disabled (US Restricted)'
+                        : !isConnected
+                        ? 'Connect Wallet to Claim'
+                        : claimingProgress
+                        ? claimingProgress
+                        : `Claim +100 ${selectedStock} On-Chain`}
+                    </span>
+                  </TactileButton>
+                </div>
 
-                <TactileButton
-                  variant="secondary"
-                  disabled={!isConnected || isClaimingFaucet}
-                  onClick={handleBatchFaucetClaim}
-                  className="w-full py-2.5 text-xs"
-                >
-                  Claim Starter Basket (4 On-Chain Txs)
-                </TactileButton>
+                <div title={isUsRestricted ? restrictionTooltip : undefined}>
+                  <TactileButton
+                    variant="secondary"
+                    disabled={isUsRestricted || !isConnected || isClaimingFaucet}
+                    title={isUsRestricted ? restrictionTooltip : undefined}
+                    onClick={handleBatchFaucetClaim}
+                    className="w-full py-2.5 text-xs"
+                  >
+                    Claim Starter Basket (4 On-Chain Txs)
+                  </TactileButton>
+                </div>
               </div>
             </motion.div>
           </motion.div>

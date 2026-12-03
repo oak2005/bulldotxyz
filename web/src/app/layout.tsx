@@ -84,6 +84,9 @@ export default function RootLayout({
                   <Link href="/docs" className="text-emeraldBrand hover:text-white font-medium transition-colors">
                     Documentation
                   </Link>
+                  <Link href="/terms" className="text-muted hover:text-ink font-medium transition-colors">
+                    Terms
+                  </Link>
                   <a
                     href={`${CONTRACT_CONFIGS[84532].explorerUrl}/address/${CONTRACT_CONFIGS[84532].factory}`}
                     target="_blank"
@@ -95,8 +98,13 @@ export default function RootLayout({
                 </div>
               </div>
 
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 pt-4 border-t border-white/[0.06] text-[11px] text-muted">
-                Testnet demo with mock assets. Not affiliated with or endorsed by Coinbase or Base. Tokens carry no rights in any company.
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 pt-4 border-t border-white/[0.06] text-[11px] text-muted flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Testnet demo with mock assets. Not affiliated with or endorsed by Coinbase or Base. Tokens carry no rights in any company.
+                </span>
+                <Link href="/terms" className="text-emeraldBrand hover:underline font-medium">
+                  Read Terms & Disclosures →
+                </Link>
               </div>
             </footer>
           </Providers>
