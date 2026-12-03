@@ -51,7 +51,7 @@ After broadcasting (completed for V5 at Base Sepolia blocks `65686580–65686585
 
 ## 3. Interactive Web App Demo (`web/`)
 
-1. Visit [`https://web-oak14.vercel.app`](https://web-oak14.vercel.app) (or run `cd web && npm run dev` locally) and switch wallet to **Base Sepolia (`84532`)**.
+1. Visit [`https://bulldot.xyz`](https://bulldot.xyz) (or run `cd web && npm run dev` locally) and switch wallet to **Base Sepolia (`84532`)**.
 2. **Get Testnet B20 Stock:** Mint mock `bCOIN`, `bNVDA`, `bAAPL`, or `bTSLA` via the in-app faucet (or hold Sepolia `ETH`).
 3. **Launch Token (`/launch`):** Pick a B20 stock pair, choose Fair Bonding Curve or Instant v4 Pool, set creator fee (`<= 2.5%`), and allocate `0%–100%` to a **Community Stock Treasury**.
 4. **Inspect Market & Swap (`/token/[address]`):** View live **Prices, Reference Feed & Stock Exposure** (`Spot vs Total-Return`, `US Market Open/Closed`, `+/-10%` beta simulation), bonding curve progress bar, and itemized pre-trade fee quote.

@@ -301,14 +301,14 @@ function SwapContent() {
                 className="font-display font-semibold text-white tracking-display leading-[1.04]"
                 style={{ fontSize: 'clamp(2.25rem, 1.5rem + 3vw, 3.6rem)' }}
               >
-                Equity-backed markets,{' '}
+                Stock-quoted markets,{' '}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#5C93FF] via-[#7CA8FF] to-[#00E599]">
                   liquid from block zero.
                 </span>
               </h1>
 
               <p className="text-sm sm:text-base text-muted max-w-xl leading-relaxed">
-                Launch fair community tokens paired exclusively with Coinbase B20 tokenized stocks. Buy or sell atomically via Native ETH or B20 shares, with every pool locking permanently in Uniswap v4.
+                Launch fair community tokens quoted against B20 tokenized stocks. Buy or sell atomically via Native ETH or B20 shares, with every pool locking permanently in Uniswap v4.
               </p>
             </div>
 
@@ -1020,7 +1020,7 @@ function SwapContent() {
               </span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-semibold text-white tracking-tight">
-              From Native ETH to Equity-Backed Liquidity in One Transaction
+              From Native ETH to Stock-Quoted Liquidity in One Transaction
             </h2>
             <p className="text-xs sm:text-sm text-muted max-w-2xl leading-relaxed">
               Every trade passes cleanly through <span className="font-mono text-ink">BulldotRouter</span>: Native ETH enters Uniswap v4&apos;s <span className="font-mono text-ink">PoolManager</span>, converts to the paired B20 stock, and settles into an autonomous <span className="font-mono text-ink">BulldotBondingCurve</span>. Once its stock-scaled share threshold accumulates, liquidity graduates permanently to Uniswap v4.

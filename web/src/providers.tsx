@@ -65,7 +65,7 @@ const connectors = connectorsForWallets(
   {
     appName: 'bulldotxyz',
     appDescription:
-      'Base DEX & fair launchpad paired with Coinbase B20 tokenized stocks.',
+      'Base DEX & fair launchpad quoted against B20 tokenized stocks.',
     appUrl: 'https://bulldot.xyz',
     projectId: walletConnectProjectId,
   }

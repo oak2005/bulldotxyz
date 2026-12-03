@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Solidity-0.8.26-363636?logo=solidity" alt="Solidity 0.8.26" />
   <img src="https://img.shields.io/badge/Foundry-forge%20%7C%20cast-orange" alt="Foundry" />
   <img src="https://img.shields.io/badge/Base%20Sepolia-84532-0052FF" alt="Base Sepolia 84532" />
-  <a href="https://github.com/oak2005/bulldotxyz/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-ci.yml-2ea44f" alt="CI Status" /></a>
+  <a href="https://github.com/oak2005/bulldotxyz/actions/workflows/ci.yml"><img src="https://github.com/oak2005/bulldotxyz/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
 `bulldotxyz` lets creators launch fixed-supply ERC-20 tokens priced in Coinbase B20 tokenized stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`), tradeable directly via native ETH or stock shares. It is built for Base communities, token creators, and protocol integrators who want equity-backed markets and auditable stock-denominated treasuries instead of pure ETH pairs. The V5 protocol is live on Base Sepolia against mock B20 stocks and price feeds; the contracts are unaudited.
@@ -53,16 +53,16 @@ Base already has strong launchpads. `bulldotxyz` is built for a different asset 
 
 | Capability | Existing Base launchpads | bulldotxyz |
 | :--- | :--- | :--- |
-| Quote asset | ETH, USDC, or creator tokens | B20 tokenized stock |
+| Quote asset | ETH or native / token-specific | B20 tokenized stock |
 | Multiplier awareness (splits, dividends) | none documented | Canonical-share curve accounting (tested) |
 | Transfer-policy safety | none documented | Blocked transfers degrade safely |
 | Graduation price | varies by design | Matches curve spot within 0.1% (tested) |
 | Launch griefing defense | none documented | Pool pre-init check & retry (tested) |
-| Fee visibility | varies by tax or hook design | Itemized pre-trade quote, paid in stock |
-| Community treasury | varies (creator splits or buybacks) | Public stock treasury with fee reporting |
+| Fee visibility | varies | Itemized pre-trade quote, paid in stock |
+| Community treasury | varies | Public stock treasury with fee reporting |
 | Stock exposure display | not applicable | Reference feed, pool exposure, market hours |
 
-**Where existing launchpads are the better choice:** For pure ETH- or creator-quoted memecoins, social-native launches triggered directly from Farcaster or X tags, creator media coins, or deeper existing ETH liquidity today, established Base launchpads are a better fit. Per Base's launch-tokens guide, **Zora** turns creator posts and profiles into tradable coins on Uniswap v4 hook pools with reward routing; **Clanker** deploys fixed-supply ERC-20 tokens from Farcaster or X tags into Uniswap pools with configurable fees and taxes; and **Flaunch** uses Uniswap v4 hooks, a fixed-price fair-launch window, transferable revenue streams, and automated buyback hooks returning fees to creators.
+**Where existing launchpads are the better choice:** For pure ETH- or creator-quoted memecoins, social-native launches triggered directly inside Farcaster feeds, creator media coins, or deeper existing ETH liquidity today, established Base launchpads are a better fit. Per Base's launch-tokens guide, **Zora** turns posts into tradable coins on Uniswap pools; **Clanker** deploys ERC-20 tokens through social tags on Farcaster with Uniswap liquidity; and **Flaunch** uses Uniswap v4 hooks, a fixed-price fair-launch window, and revenue shares to creators.
 
 > *Sources and date (as of December 2026):* [Base Launch Tokens Guide](https://docs.base.org/cookbook/launch-tokens), [Zora Docs](https://docs.zora.co), [Clanker Docs](https://clanker.gitbook.io/clanker-documentation), and [Flaunch](https://flaunch.gg). Competitor cells marked `none documented` indicate no B20-specific documentation was cited from those sources.
 
@@ -129,27 +129,27 @@ flowchart LR
 
 ### Multiplier-Aware Accounting
 
-[`BulldotBondingCurve.sol`](./contracts/src/BulldotBondingCurve.sol) normalizes incoming raw B20 deposits into canonical shares via `IB20Stock.tokensToShares` before stepping the constant-product state (`virtualSharesReserve * virtualTokenReserve`). Reverse transitions use ceiling division to keep invariant `k` non-decreasing, while `sell()` payouts clamp strictly against live `b20Stock.balanceOf(curve)` across arbitrary splits and dividends (`BulldotBondingCurve.t.sol`, `BulldotUpgrades.t.sol`, `BulldotInvariant.t.sol`).
+Stock splits and dividends can break standard AMMs because raw token balances change suddenly while canonical share value stays constant. [`BulldotBondingCurve.sol`](./contracts/src/BulldotBondingCurve.sol) normalizes incoming raw B20 deposits into canonical shares via `IB20Stock.tokensToShares` before stepping `virtualSharesReserve * virtualTokenReserve`, uses ceiling division so `k` never decreases, and clamps `sell()` payouts strictly to live held B20 (`BulldotBondingCurve.t.sol`, `BulldotUpgrades.t.sol`, `BulldotInvariant.t.sol`).
 
 ### Price-Continuous Graduation & Surplus Burn
 
-`_executeGraduation()` computes raw spot (`rawVirtualB20 = _sharesToTokens(virtualSharesReserve)`), solves `tokensForLP = mulDiv(b20Balance, virtualTokenReserve, rawVirtualB20)`, and clamps against held tokens so the Uniswap v4 pool opens at the final curve spot price (`<0.1%` drift across `bCOIN 24/40`, `bNVDA 42/71`, `bAAPL 26/43`, `bTSLA 17/29`, splits, dividends, and 256 fuzz runs in `BulldotGraduationContinuity.t.sol`). Unused surplus and `<0.1%` rounding dust forward to `0x...dEaD` inside `try/catch` and emit `GraduationExcessBurned`.
+Graduation no longer drops the price: the Uniswap v4 pool opens at the curve's final price across all four stock configs. `_executeGraduation()` solves `tokensForLP = mulDiv(b20Balance, virtualTokenReserve, rawVirtualB20)` clamped to held token balance, seeds full-range LP within `<0.1%` of curve spot, and forwards unused surplus plus `<0.1%` dust to `0x...dEaD` inside `try/catch`, emitting `GraduationExcessBurned` (`BulldotGraduationContinuity.t.sol`).
 
 ### Policy-Safe Design & Fallbacks
 
-B20 transfer policies can block `isAuthorized` on specific wallets or `0x...dEaD`. In [`BulldotBondingCurve.sol`](./contracts/src/BulldotBondingCurve.sol), burn transfers and optional protocol fee transfers execute inside `try/catch` blocks so compliance blocks leave funds safely inside immutable contracts without halting swaps or graduation. On [`BulldotFeeVault.sol`](./contracts/src/BulldotFeeVault.sol), failed outbound claims buffer claimable balances for later permissionless withdrawal (`BulldotUpgrades.t.sol`, `BulldotFeeSystem.t.sol`).
+Issuer compliance policies never freeze swaps, fee accrual, or graduation. When `isAuthorized` blocks `0x...dEaD` or the protocol fee receiver, [`BulldotBondingCurve.sol`](./contracts/src/BulldotBondingCurve.sol) wraps those transfers in `try/catch` so core trades succeed and blocked funds remain stranded safely inside immutable contracts, while [`BulldotFeeVault.sol`](./contracts/src/BulldotFeeVault.sol) buffers blocked creator or treasury claims for later withdrawal (`BulldotUpgrades.t.sol`, `BulldotFeeSystem.t.sol`).
 
 ### Pool Pre-Initialization Defense & Pending Retry
 
-`PoolStateLibrary` inspects Uniswap v4 `PoolManager` state via `extsload` at `POOLS_SLOT` before initialization, using `BulldotV4Math.isPriceWithin10Bps` (`<= 0.1%` tolerance). Zero-liquidity pre-initializations align `sqrtPriceX96` for free inside `unlockCallback` via `swap` (`amountSpecified = -1`); active pre-inits within `0.1%` skip `initialize`; and off-price foreign liquidity (or blocking concentrated ticks) avoids reverting curve buys or launches by emitting `PoolPreInitialized`, entering `pendingGraduation` / `pendingInstantPool` (with per-pool escrowed B20 isolation), letting curve buys/sells continue safely, and permitting anyone to complete via `graduate()` or `retryInstantPool()` (`BulldotPreInitGriefing.t.sol`).
+Pre-initializing the Uniswap v4 pool key in advance cannot brick curve buys or instant launches. Before initializing, `PoolStateLibrary` reads pool state via `extsload`: zero-liquidity pre-inits align for free via a callback `swap`, active pre-inits within `0.1%` (`BulldotV4Math.isPriceWithin10Bps`) reuse the pool without re-initializing, and off-price foreign liquidity enters non-reverting `pendingGraduation` or `pendingInstantPool` (emitting `PoolPreInitialized`, preserving curve trading, and isolating escrowed reserves) until anyone finalizes via `graduate()` or `retryInstantPool()` (`BulldotPreInitGriefing.t.sol`).
 
 ### Fee Vault & Community Stock Treasury
 
-[`BulldotFeeVault.sol`](./contracts/src/BulldotFeeVault.sol) enforces a one-time deployer-gated `setFactory` lock (`factoryLocked = true`), factory-only `registerToken`, and manager-gated `redirectFeeRecipient` / `configureCommunityTreasury`. Creators can split `0%–100%` of fees to a public stock treasury ledger exposing raw and share metrics plus permissionless `settleTreasuryAllocation` and `contributeToStockTreasury` paths (`BulldotFeeSystem.t.sol`, `BulldotUpgrades.t.sol`).
+Creator fee routing cannot be hijacked or silently desynced between contracts. [`BulldotFeeVault.sol`](./contracts/src/BulldotFeeVault.sol) permanently locks its factory binding via one-time `setFactory` (`factoryLocked = true`), restricts registration to `BulldotFactory`, gates recipient changes via manager-only `redirectFeeRecipient`, and accounts for optional `0%–100%` Community Stock Treasury splits onchain (`BulldotFeeSystem.t.sol`, `BulldotUpgrades.t.sol`).
 
 ### Non-Custodial Router & Permanent LP Lock
 
-[`BulldotRouter.sol`](./contracts/src/BulldotRouter.sol) executes atomic single-hop and 2-hop trades, decodes live Uniswap v4 reserves via `extsload`, and exposes itemized pre-trade fees through `getDetailedQuote` without holding user funds. Both `BulldotBondingCurve` and [`BulldotFactory.sol`](./contracts/src/BulldotFactory.sol) lock full-range LP permanently inside `PoolManager` with zero decrease-liquidity or fee-collect functions (`BulldotRouter.t.sol`, `BulldotFactory.t.sol`).
+Traders can enter with native ETH while launched pool liquidity stays permanently locked against rug pulls. [`BulldotRouter.sol`](./contracts/src/BulldotRouter.sol) holds zero persistent balances, routes atomic ETH↔Stock↔Token trades, decodes v4 reserves via `extsload`, and exposes itemized pre-trade fees through `getDetailedQuote`, while `BulldotBondingCurve` and [`BulldotFactory.sol`](./contracts/src/BulldotFactory.sol) omit any LP withdrawal or fee-collect functions (`BulldotRouter.t.sol`, `BulldotFactory.t.sol`).
 
 ---
 
@@ -190,7 +190,7 @@ B20 transfer policies can block `isAuthorized` on specific wallets or `0x...dEaD
 
 ## Security and Testing
 
-All 9 Foundry test suites pass under `forge test --offline` (**76 passing tests, 0 failed, 0 skipped**):
+All 9 Foundry test suites pass (`78` test and invariant checks listed by `forge test --list --offline`: `72` local offline tests plus `6` `BaseSepoliaForkTest` fork tests; `0` failed, `0` skipped — note `forge test` prints `76` footer rows because it groups `BulldotInvariantTest`'s 3 invariants into one invariant campaign pass):
 
 - `BulldotFactoryTest` (`11` tests): launch validation, allowlist checks, treasury config, per-stock caps.
 - `BulldotBondingCurveTest` (`8` tests): curve swaps, multiplier solvency, protocol fee caps, max-wallet speed bump.
@@ -199,7 +199,7 @@ All 9 Foundry test suites pass under `forge test --offline` (**76 passing tests,
 - `BulldotPreInitGriefingTest` (`9` tests): exact pre-init, zero-liquidity swap reset, foreign-LP pending fallback and retry.
 - `BulldotUpgradesTest` (`12` tests): compliance block resilience, stock splits, reverse-split auto-graduation, equity feeds.
 - `BulldotGraduationContinuityTest` (`6` tests): `<0.1%` spot continuity across all 4 stock configs and `256` fuzz runs.
-- `BulldotInvariantTest` (`4` tests): `128,000` randomized buy/sell/multiplier calls (`0` reverts) plus `3` property fuzz suites (`256` runs each) proving monotonic `k`, `200M` migration reserve preservation, and supply conservation.
+- `BulldotInvariantTest` (`6` checks: `3` invariants over `128,000` randomized buy/sell/multiplier calls with `0` reverts + `3` fuzz properties at `256` runs each): proves monotonic `k`, `200M` migration reserve preservation, and supply conservation.
 - `BaseSepoliaForkTest` (`6` tests): live fork integration executing launches, splits, and swaps against Base Sepolia's deployed Uniswap v4 `PoolManager` (`0x05E73354...`).
 
 **Known limitations** *(full matrix in [docs/SECURITY_MODEL.md](./docs/SECURITY_MODEL.md))*
@@ -217,7 +217,7 @@ All 9 Foundry test suites pass under `forge test --offline` (**76 passing tests,
 
 - **Live on Base Sepolia (`84532`):**
   - V5 `BulldotFactory`, `BulldotRouter`, `BulldotFeeVault` (`factoryLocked = true`), `BulldotCurveDeployer`, and `0.05%` seeded ETH/Stock v4 pools.
-  - Next.js 14 frontend at [`https://web-oak14.vercel.app`](https://web-oak14.vercel.app) pointing to Base Sepolia V5 contracts.
+  - Next.js 14 frontend at [`https://bulldot.xyz`](https://bulldot.xyz) pointing to Base Sepolia V5 contracts.
 - **Mocked on Testnet:**
   - `MockB20Registry`, compliance-mocked B20 stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`), and `MockEquityPriceFeed`.
 - **Pending for Base Mainnet (`8453`):**

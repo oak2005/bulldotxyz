@@ -16,9 +16,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'bulldotxyz — Base DEX & Launchpad Paired With Coinbase Equities',
+  title: 'bulldotxyz — Base DEX & Launchpad Quoted Against B20 Tokenized Stocks',
   description:
-    'Launch and trade community tokens backed by Coinbase B20 tokenized stocks on Base. Atomic 2-hop ETH swaps, multiplier-invariant bonding curves, and permanent Uniswap v4 liquidity.',
+    'Launch and trade community tokens quoted against B20 tokenized stocks on Base. Atomic 2-hop ETH swaps, multiplier-invariant bonding curves, and permanent Uniswap v4 liquidity.',
 };
 
 export default function RootLayout({
@@ -63,7 +63,7 @@ export default function RootLayout({
                       bulldot<span className="text-emeraldBrand">.xyz</span>
                     </p>
                     <p className="text-[11px] text-muted">
-                      Equity-backed AMM &amp; Launchpad engineered natively on Base &amp; Uniswap v4.
+                      Stock-quoted AMM &amp; Launchpad engineered natively on Base &amp; Uniswap v4.
                     </p>
                   </div>
                 </div>
@@ -93,6 +93,10 @@ export default function RootLayout({
                     Factory {CONTRACT_CONFIGS[84532].factory.slice(0, 6)}...{CONTRACT_CONFIGS[84532].factory.slice(-4)}
                   </a>
                 </div>
+              </div>
+
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 pt-4 border-t border-white/[0.06] text-[11px] text-muted">
+                Testnet demo with mock assets. Not affiliated with or endorsed by Coinbase or Base. Tokens carry no rights in any company.
               </div>
             </footer>
           </Providers>

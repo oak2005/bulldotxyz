@@ -80,7 +80,7 @@ export default function DocsPage() {
             Understanding bulldotxyz
           </h1>
           <p className="text-sm text-muted leading-relaxed">
-            A straightforward guide to equity-backed token launches on Base, single-click ETH swaps through Uniswap v4, creator fee controls, and our verified contracts.
+            A straightforward guide to token launches quoted against B20 tokenized stocks on Base, single-click ETH swaps through Uniswap v4, creator fee controls, and our verified contracts.
           </p>
         </div>
 

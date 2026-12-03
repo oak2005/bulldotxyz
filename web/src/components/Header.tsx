@@ -160,7 +160,7 @@ export function Header() {
                   bulldot<span className="text-[#00E599]">.xyz</span>
                 </span>
                 <span className="hidden lg:inline-block text-[10px] font-mono uppercase tracking-micro text-muted border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                  v4
+                  v5
                 </span>
               </div>
             </Link>
