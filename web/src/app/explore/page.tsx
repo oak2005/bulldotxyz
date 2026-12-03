@@ -113,7 +113,7 @@ export default function ExplorePage() {
           <div className="max-w-md mx-auto space-y-1.5">
             <h3 className="font-display text-xl font-semibold text-white">0 Pools Active Yet</h3>
             <p className="text-xs text-muted leading-relaxed">
-              No launched tokens match the current filter on Base Sepolia. Deploy the first community token paired with verified Coinbase B20 equities.
+              No launched tokens match the current filter on Base Sepolia. Deploy the first community token quoted against mock B20 tokenized stocks.
             </p>
           </div>
           <div className="pt-2">

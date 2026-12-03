@@ -16,7 +16,7 @@
   <a href="https://github.com/oak2005/bulldotxyz/actions/workflows/ci.yml"><img src="https://github.com/oak2005/bulldotxyz/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
-`bulldotxyz` lets creators launch fixed-supply ERC-20 tokens priced in Coinbase B20 tokenized stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`), tradeable directly via native ETH or stock shares. It is built for Base communities, token creators, and protocol integrators who want equity-backed markets and auditable stock-denominated treasuries instead of pure ETH pairs. The V5 protocol is live on Base Sepolia against mock B20 stocks and price feeds; the contracts are unaudited.
+`bulldotxyz` lets creators launch fixed-supply ERC-20 tokens quoted against Coinbase B20 tokenized stocks (`bCOIN`, `bNVDA`, `bAAPL`, `bTSLA`), tradeable directly via native ETH or stock shares. It is built for Base communities, token creators, and protocol integrators who want stock-quoted markets and auditable stock-denominated treasuries instead of pure ETH pairs. The V5 protocol is live on Base Sepolia against mock B20 stocks and price feeds; the contracts are unaudited.
 
 <!-- SCREENSHOTS: add after final build -->
 
